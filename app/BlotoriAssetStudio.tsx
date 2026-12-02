@@ -22,6 +22,74 @@ type StyleProfile = {
   createdAt: string;
   updatedAt: string;
 };
+
+type PackShape<T> = {
+  [K in keyof T]-?: PackField<NonNullable<T[K]>>;
+};
+type PackField<T> = T extends string ? "string"
+  : T extends number ? "number"
+  : T extends string[] ? "strings"
+  : T extends object ? PackShape<T>
+  : never;
+
+function projectPackStyle(style: StyleProfile): StyleProfile {
+  type Field = "string" | "number" | "strings" | { [key: string]: Field };
+  const fields = {
+    id: "string", name: "string", sourceType: "string", sourceUrl: "string",
+    signature: "string", defaultIntensity: "number", createdAt: "string", updatedAt: "string",
+    blogDNA: {
+      version: "number", signature: "string", confidence: "string", evidenceSummary: "string",
+      voice: {
+        summary: "string", endings: "strings", sentenceRhythm: "string", paragraphRhythm: "string",
+        transitions: "strings", lexicalHabits: "strings", emotionPattern: "string",
+        readerDistance: "string", punctuationHabits: "strings", avoid: "strings",
+        metrics: {
+          avgSentenceChars: "number", avgParagraphSentences: "number", questionRate: "string",
+          exclamationRate: "string", emoticonDensity: "string",
+        },
+      },
+      mood: {
+        summary: "string", keywords: "strings", warmth: "string", energy: "string",
+        intimacy: "string", informationDensity: "string", visualMood: "string",
+      },
+      structure: {
+        summary: "string", openingPatterns: "strings", sectionPatterns: "strings",
+        closingPatterns: "strings", fixedPrinciples: "strings", flexiblePatterns: "strings",
+        contentBalance: "string",
+      },
+      imageRhythm: {
+        summary: "string", cadence: "string", grouping: "string", placementRules: "strings",
+        rolePreferences: "strings", adaptationRules: "strings",
+      },
+      visual: {
+        summary: "string", alignment: "string", emphasis: "string", whitespace: "string",
+        headingStyle: "string", decorationHabits: "strings", avoid: "strings",
+      },
+      variation: {
+        identityFidelity: "number", structureFreedom: "number", wordingFreedom: "number",
+        imageFreedom: "number", antiRepetitionRules: "strings",
+      },
+    },
+  } satisfies PackShape<StyleProfile>;
+
+  // Project only documented fields, including the nested DNA profile and array elements.
+  function project(value: unknown, field: Field): unknown {
+    if (field === "strings") {
+      return Array.isArray(value) ? value.filter(item => typeof item === "string") : undefined;
+    }
+    if (typeof field === "string") return typeof value === field ? value : undefined;
+    if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
+    const record = value as Record<string, unknown>;
+    return Object.fromEntries(Object.entries(field).flatMap(([key, rule]) => {
+      if (!Object.hasOwn(record, key)) return [];
+      const child = project(record[key], rule);
+      return child === undefined ? [] : [[key, child]];
+    }));
+  }
+
+  return project(style, fields) as StyleProfile;
+}
+
 type MaterialRecord = {
   id: string;
   name: string;
@@ -409,9 +477,11 @@ export default function BlotoriAssetStudio({
     try {
       const manifest: PackManifest = {
         kind: "blotori-pack", version: 1, name: "내 블로토리 팩", exportedAt: now,
-        styles: chosenStyles,
+        styles: chosenStyles.map(projectPackStyle),
         materials: await Promise.all(chosenMaterials.map(async item => ({
-          id: item.id, name: item.name, type: item.type, size: item.size,
+          id: item.id, name: item.name,
+          type: typeof item.type === "string" && item.type ? item.type : item.blob.type,
+          size: item.size,
           updatedAt: item.updatedAt, dataUrl: await readAsDataUrl(item.blob),
         }))),
       };
@@ -450,12 +520,13 @@ export default function BlotoriAssetStudio({
         throw new Error("팩의 참고자료 정보가 올바르지 않아요.");
       const now = new Date().toISOString();
       const importedStyles = parsed.styles.map(item => ({
-        ...item, id: uid("style"), updatedAt: now,
+        ...projectPackStyle(item), id: uid("style"), updatedAt: now,
       }));
       const importedMaterials = parsed.materials.map(item => {
         const blob = dataUrlToBlob(item.dataUrl);
         if (blob.size !== item.size || blob.size > MAX_FILE_BYTES) throw new Error(`${item.name}: 파일 크기 검증 실패`);
-        return { id: uid("material"), name: item.name, type: item.type || blob.type,
+        const type = typeof item.type === "string" && item.type ? item.type : blob.type;
+        return { id: uid("material"), name: item.name, type,
           size: blob.size, updatedAt: now, blob };
       });
       // Validate the full pack before performing any writes.
