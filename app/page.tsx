@@ -124,6 +124,7 @@ export default function Home() {
   const [mobilePanel, setMobilePanel] = useState<MobilePanel>("settings");
   const [generationContext, setGenerationContext] = useState<GenerationContext>(emptyGenerationContext);
   const previewScrollRef = useRef<HTMLDivElement>(null);
+  const generationInFlight = useRef(false);
   const workspaceRef = useRef<HTMLDivElement>(null);
   const { compact, single } = useWorkspaceLayout(workspaceRef, settingsOpen);
   const [reviewOpen, setReviewOpen] = useState(false);
@@ -215,12 +216,14 @@ export default function Home() {
   }
 
   async function generate() {
+    if (generationInFlight.current) return;
     if (!form.platformId) return setError("게시할 플랫폼을 선택해 주세요.");
     if (form.platformId === "other" && !form.otherPlatform?.trim()) return setError("기타 플랫폼명을 입력해 주세요.");
     if (!hasTopic) return setError("추천 주제를 선택하거나 자유 주제를 입력해 주세요.");
 
-    setLoading(true); setLoadingStage(0); setSuccessVisible(false); setError("");
+    generationInFlight.current = true;
     try {
+      setLoading(true); setLoadingStage(0); setSuccessVisible(false); setError("");
       const base: GenerateRequest = { ...form, platformId: form.platformId };
       const variationNonce = generationContext.variationPrefix
         ? `${generationContext.variationPrefix}-${typeof crypto !== "undefined" && typeof crypto.randomUUID === "function" ? crypto.randomUUID() : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`}`
@@ -237,7 +240,10 @@ export default function Home() {
     } catch (e) {
       setError(e instanceof TypeError ? "생성 서버에 연결하지 못했습니다. 네트워크와 개발 서버 상태를 확인한 뒤 다시 시도해 주세요." : e instanceof Error ? e.message : "오류가 발생했습니다.");
       void loadApiHealth(false);
-    } finally { setLoading(false); }
+    } finally {
+      generationInFlight.current = false;
+      setLoading(false);
+    }
   }
 
   async function copyText(text: string, key: string) {
