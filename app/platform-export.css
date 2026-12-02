@@ -28,6 +28,9 @@ pre.platformExportDocument { white-space: pre-wrap; font: inherit; line-height: 
 .blogPaper.platform-naver .visual-glossary h3 { color: #7b8794; font-size: 12px; }
 
 @media (max-width: 380px) {
+  .workspaceSingle .platformExportPanel { padding-bottom: 4px; }
+  .workspaceSingle .platformExportNotice { margin-block: 3px; }
+
   .workspaceV2 .previewActionBar > div { gap: 6px; }
   .workspaceV2 .previewActionBar > div > button { flex: 1 1 auto; white-space: nowrap; min-height: 44px; font-size: 12px; padding: 8px 10px; }
 }

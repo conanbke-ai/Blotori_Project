@@ -77,7 +77,7 @@ try {
   const posts = [];
   const forwarded = [];
   const blocked = [];
-  let injectFailure = false;
+  let injectedResponse = null;
   await context.route("**/*", async (route) => {
     const request = route.request();
     const requestUrl = new URL(request.url());
@@ -91,8 +91,8 @@ try {
       return;
     }
     const number = posts.push(request.postDataJSON());
-    if (injectFailure) {
-      await route.fulfill({ status: 502, json: failure, headers: { "x-blotori-request-id": failure.requestId } });
+    if (injectedResponse) {
+      await route.fulfill(injectedResponse);
       return;
     }
     forwarded.push(number);
@@ -162,7 +162,7 @@ try {
   const before = await readWorkspace(page);
   assert.equal(before?.workspace?.draft.summary, editedSummary);
 
-  injectFailure = true;
+  injectedResponse = { status: 502, json: failure, headers: { "x-blotori-request-id": failure.requestId } };
   const [failed] = await Promise.all([waitForGeneration(page), generate.click()]);
   assert.equal(failed.status(), 502);
   await page.getByRole("alert").filter({ hasText: "시간이 초과돼 생성 결과를 확인하지 못했어요." }).waitFor();
@@ -171,13 +171,31 @@ try {
   await generate.and(page.locator(":enabled")).waitFor();
   assert.equal(posts.length, 3, "Failure must not automatically start generation again.");
 
+  for (const fixture of [
+    { name: "non-JSON", response: { status: 200, contentType: "text/plain", body: "not-json" } },
+    { name: "empty draft", response: { status: 200, json: { mode: "mock", draft: {} } } },
+  ]) {
+    const beforePosts = posts.length;
+    const beforeDispatches = await page.evaluate(() => window.generationFixtureDispatchCount);
+    injectedResponse = fixture.response;
+    const [response] = await Promise.all([waitForGeneration(page), generate.click()]);
+    assert.equal(response.status(), 200, fixture.name);
+    await page.getByRole("alert").filter({ hasText: "서버 응답 형식이 올바르지 않아 기존 원고를 유지했어요." }).waitFor();
+    await generate.and(page.locator(":enabled")).waitFor();
+    assert.equal(await summary.inputValue(), editedSummary, fixture.name);
+    assert.deepEqual(await readWorkspace(page), before, fixture.name);
+    assert.equal(posts.length, beforePosts + 1, fixture.name);
+    assert.equal(await page.evaluate(() => window.generationFixtureDispatchCount) - beforeDispatches, 1, fixture.name);
+  }
+
   await page.reload({ waitUntil: "domcontentloaded" });
   await page.locator(".blogPaper .summary").getByText(editedSummary, { exact: true }).waitFor();
   const restored = await readWorkspace(page);
   assert.deepEqual(restored.pointer, before.pointer);
   assert.deepEqual(restored.workspace.draft, before.workspace.draft);
   assert.equal(restored.workspace.id, before.workspace.id);
-  assert.equal(posts.length, 3, "Restoring the editor must not start generation again.");
+  assert.equal(posts.length, 5, "Restoring the editor must not start generation again.");
+  assert.deepEqual(forwarded, [1, 2], "Only the two normal generations reached the mock adapter.");
 
   console.log(JSON.stringify({
     result: "BLOTORI_GENERATION_SINGLE_FLIGHT_BROWSER_PASS",

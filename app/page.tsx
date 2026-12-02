@@ -5,7 +5,7 @@ import { composeGenerationRequest } from "../lib/application/compose-generation-
 import { auditDraftBeforePublish } from "../lib/application/audit-draft-before-publish";
 import { buildPlatformExport, canExportDraft } from "../lib/application/platform-exporter";
 import { copyPlatformContent, copyResultMessage, prepareClipboardImages } from "../lib/browser/copy-platform-content";
-import { loadDraftImages } from "../lib/infrastructure/draft-workspace-storage";
+import { isValidStoredDraft, loadDraftImages } from "../lib/infrastructure/draft-workspace-storage";
 import PlatformExportPreview from "./PlatformExportPreview";
 import DraftImageControl from "./DraftImageControl";
 import LayoutPlanStatus from "./LayoutPlanStatus";
@@ -271,11 +271,19 @@ export default function Home() {
         : undefined;
       const payload = composeGenerationRequest(base, generationContext, variationNonce);
       const res = await fetch("/api/generate", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
-      const data = await res.json().catch(() => ({ error: "서버 응답을 읽지 못했습니다." }));
-      if (!res.ok && data.code === "UPSTREAM_TIMEOUT") {
+      const data = await res.json().catch(() => ({ error: "서버 응답을 읽지 못했습니다." })) as {
+        code?: unknown; error?: unknown; mode?: unknown; draft?: unknown;
+      } | null;
+      if (!res.ok && data?.code === "UPSTREAM_TIMEOUT") {
         throw new Error("시간이 초과돼 생성 결과를 확인하지 못했어요. 같은 요청을 다시 보내면 생성이 중복될 수 있어요.");
       }
-      if (!res.ok) throw new Error(data.error || (res.status === 503 ? "API 연결 설정을 확인해 주세요." : "생성 요청에 실패했습니다."));
+      if (!res.ok) {
+        const message = typeof data?.error === "string" && data.error ? data.error : null;
+        throw new Error(message ?? (res.status === 503 ? "API 연결 설정을 확인해 주세요." : "생성 요청에 실패했습니다."));
+      }
+      if ((data?.mode !== "mock" && data?.mode !== "api") || !isValidStoredDraft(data.draft)) {
+        throw new Error("서버 응답 형식이 올바르지 않아 기존 원고를 유지했어요.");
+      }
       startDraft(data.draft); setMode(data.mode); setEditMode(false); setSuccessVisible(true); setMobilePanel("preview");
       if (data?.draft?.warnings?.some((warning: unknown) => typeof warning === "string"
         && (warning.startsWith(CONTENT_LAYOUT_PLAN_UNAPPLIED_WARNING_PREFIX)
