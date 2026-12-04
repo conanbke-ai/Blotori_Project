@@ -1,5 +1,12 @@
 # ACTIVE_WORK
 
+## 2026-12-04 · 편집기 통합 및 지식자료 인계
+
+- **B-C-COMPOSER-CONTRACT | MAIN_INTEGRATED** · 담당 B-C(편집기), 원본 PR 작성자 `conanbke-ai`. [#29](https://github.com/conanbke-ai/Blotori_Project/pull/29)의 원본 인계는 `3f8da31211165b0c071fc020163f8e8b6cfc3201`에서 보류였으나, 최종 브랜치 `codex/provider-layout-integration`의 `26a16b7c617e34b8dc99b4e21b84001b12cb6c06`을 `653a35d70c6bb1a89c3dcc7d7dfd497e92178740`으로 병합했다. 현재 main의 `app/page.tsx`는 응답 모드와 초안 형식을 검사해 비정상 응답에 기존 원고를 유지하며, 정상 응답만 미리보기로 넘긴다. `app/api/generate/route.ts`, `lib/application/content-generation-port.ts`, `lib/application/generate-blog-draft.ts`에 통합 생성 경계가 있다. 이 범위를 다시 구현하지 않는다.
+- **검증·복구:** 원본 PR·커밋과 실제 병합 SHA를 근거로 보존한다. 과거 후보의 브라우저 실패·통과를 현재 main의 검증으로 승계하지 않는다. 운영 Provider·네이버 저장·발행은 `NOT_RUN`. 서버 재시도나 여러 탭의 중복 방지는 이 항목의 완료 범위가 아니다.
+- **B-C-ONE-OFF-STYLE-PACK | DEFERRED_AFTER_ARCHITECTURE**: 임시 스타일 팩 수신·미리보기는 기존 로컬 작업에서 발견했으나 제품 진입점에 연결되지 않았다. 과거 오프라인 검사 2건은 현재 main 검증이 아니다. 구조 정리 후 편집기 입력 계약에 맞춰 검토한다. 사용자 동의 없이 일회성 입력이 프로필·초안에 저장되지 않는지 확인해야 한다.
+- **BLOTORI-PDF-CUSTODY | UNVERIFIED**: 확보한 자료 모음은 출처 링크와 다운로드 스크립트이고 PDF 원본의 존재나 손상을 증명하지 않는다. 실제 원본 및 브라우저 자료함의 첨부 목록과 내보내기·복구 가능성은 미확인이다. 저장소·브라우저 자료함을 초기화하지 않는다. 구조 정리 후 기존 파일을 그대로 열고 첨부 지식으로 활용하는 흐름을 확인한다. 재다운로드·원본 삭제·운영 호출은 하지 않았다.
+
 ## Provider, layout and generation reliability integration — 2026-11-25
 
 - Workstream `BLOTORI-PHASE2-20261125`. Standalone checkout `blotori-provider-integration-20261125`, branch `codex/provider-layout-integration`. Actual main at preflight `b1f79491ec44991324f9cc5541aba74c2d5afdb9`. Input heads [#26](https://github.com/conanbke-ai/Blotori_Project/pull/26/files) `7c432f7d419b2330bfc85394f99c9e5e71fea518` and [#28](https://github.com/conanbke-ai/Blotori_Project/pull/28/files) `566e47a236266904178962094a2c7e537978a4f2`. #26 changes 49 paths (+14,490/−105) by three-dot diff and GitHub metadata. Its description counts 13 from an earlier range.
