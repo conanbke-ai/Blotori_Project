@@ -192,6 +192,22 @@ try {
   assert.match(cleaned.html, /정상 본문/);
   assert.equal(markersDraft.intro[1], "IMG-HERO", "original draft remains unchanged");
 
+  const reordered = deepFreeze({
+    ...draft,
+    sections: [draft.sections[1], draft.sections[0]],
+    intro: ["첫 줄\r\n  IMG-PROCESS-X2  \r\n정상 IMG-DETAIL 설명"],
+  });
+  const detached = {
+    imageId: "IMG-04", mimeType: "image/png", byteLength: 3, src: "data:image/png;base64,AQID",
+  };
+  const afterReorder = buildPlatformExport(reordered, "naver", [detached]);
+  assert.match(afterReorder.plainText, /첫 줄\n정상 IMG-DETAIL 설명/);
+  assert.doesNotMatch(afterReorder.plainText, /IMG-PROCESS-X2/);
+  assert.ok(afterReorder.plainText.indexOf("마무리") < afterReorder.plainText.indexOf("용어해설"));
+  const reorderedDoc = load(afterReorder.html);
+  assert.equal(reorderedDoc("body").children().last().find("img").attr("src"), detached.src);
+  assert.equal(reordered.sections[0].id, "glossary");
+
   console.log("Platform export QA PASS: safe inline PNG/JPEG/WebP bytes; image anchors/order/width/alignment; missing/limited/read/clipboard failures; synchronous ClipboardItem start; existing six-platform text/export behavior. Naver SmartEditor paste fidelity UNVERIFIED.");
 } finally {
   if (originalTsLoader) Module._extensions[".ts"] = originalTsLoader;

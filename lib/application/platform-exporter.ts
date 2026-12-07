@@ -1,4 +1,5 @@
 import type { BlogDraft, BlogSection, ImagePlan, PlatformExport, PlatformId, TextAlign, TextEmphasis } from "../domain/types";
+import { projectPublicationBody, type PublicationBodyPart } from "../domain/publication-body";
 import { getPlatformCapabilities } from "../domain/platform-capabilities";
 import { FACT_INTEGRITY_BLOCKING_WARNING_PREFIX } from "../domain/content-layout-plan-contract";
 import { validFoodReviewFactPlan, validateFoodReviewDraftFacts } from "../domain/food-review";
@@ -56,41 +57,7 @@ function applyHtmlEmphasis(text: string, emphasis: TextEmphasis[] = []) {
   return html;
 }
 
-/** Remove machine-only image slot tokens without changing the canonical draft. */
-function publicationText(value: string): string {
-  return value.split(/\r?\n/).filter((line) =>
-    !/^\s*(?:IMG[-_](?:HERO|CONTEXT|EXPLAINER|PROCESS|DETAIL|TIP|CAUTION)(?:[-_][A-Z0-9]+)?)\s*$/i.test(line)
-  ).join("\n").trim();
-}
-
-type BodyPart = { kind: "paragraph"; text: string; align?: TextAlign }
-  | { kind: "section"; section: BlogSection }
-  | { kind: "image"; image: ImagePlan };
-
-/** Pure projection: platform switching never rewrites the canonical draft or its metadata. */
-function bodyParts(draft: BlogDraft): BodyPart[] {
-  const result: BodyPart[] = [];
-  const placed = new Set<string>();
-  const addImages = (sectionId: string | null) => {
-    for (const image of draft.images.filter((item) => item.afterSectionId === sectionId)) {
-      result.push({ kind: "image", image }); placed.add(image.id);
-    }
-  };
-  addImages(null);
-  for (const text of draft.intro) result.push({ kind: "paragraph", text: publicationText(text), align: draft.presentation?.introAlign });
-  for (const section of draft.sections.filter((item) => item.presentation?.visualStyle !== "glossary")) {
-    result.push({ kind: "section", section: { ...section, paragraphs: section.paragraphs.map(publicationText).filter(Boolean) } }); addImages(section.id);
-  }
-  for (const text of draft.closing) result.push({ kind: "paragraph", text: publicationText(text) });
-  for (const section of draft.sections.filter((item) => item.presentation?.visualStyle === "glossary")) {
-    result.push({ kind: "section", section: { ...section, paragraphs: section.paragraphs.map(publicationText).filter(Boolean) } }); addImages(section.id);
-  }
-  // Preserve a slot even if an imported draft references a section that no longer exists.
-  for (const image of draft.images.filter((item) => !placed.has(item.id))) result.push({ kind: "image", image });
-  return result;
-}
-
-function buildPlainBody(parts: BodyPart[], draft: BlogDraft, platformId: PlatformId) {
+function buildPlainBody(parts: PublicationBodyPart[], draft: BlogDraft, platformId: PlatformId) {
   const lines = parts.flatMap((part) => part.kind === "paragraph" ? [part.text]
     : part.kind === "image" ? [] : [part.section.heading, ...part.section.paragraphs]);
   if (platformId === "other") lines.push(`태그: ${draft.tags.map((tag) => `#${tag.replace(/^#/, "")}`).join(" ")}`);
@@ -139,7 +106,7 @@ function richImage(image: ImagePlan, embedded?: EmbeddedImage) {
   const alt = image.label.trim() || "본문 이미지";
   return `<p style="margin:24px 0;text-align:${align};"><img src="${escapeHtml(embedded.src)}" alt="${escapeHtml(alt)}" style="display:inline-block;width:${width}%;max-width:100%;height:auto;vertical-align:middle;" /></p>`;
 }
-function buildRichHtml(parts: BodyPart[], draft: BlogDraft, platformId: PlatformId, naver: boolean, embeddedImages: readonly EmbeddedImage[]) {
+function buildRichHtml(parts: PublicationBodyPart[], draft: BlogDraft, platformId: PlatformId, naver: boolean, embeddedImages: readonly EmbeddedImage[]) {
   const embeddedById = new Map(embeddedImages.map((image) => [image.imageId, image]));
   const body = parts.map((part) => {
     if (part.kind === "section") return richSection(part.section, naver);
@@ -201,7 +168,7 @@ export function buildPlatformExport(draft: BlogDraft, platformId: PlatformId, em
   }
   const capabilities = getPlatformCapabilities(platformId);
   const labels: Record<PlatformId, string> = { naver: "네이버 본문", tistory: "티스토리용 본문", blogger: "Blogger용 본문", wordpress: "WordPress용 본문", brunch: "브런치스토리용 본문", other: "범용 본문" };
-  const parts = bodyParts(draft);
+  const parts = projectPublicationBody(draft);
   return {
     platformId, label: labels[platformId], titleText: draft.title,
     plainText: buildPlainBody(parts, draft, platformId),
