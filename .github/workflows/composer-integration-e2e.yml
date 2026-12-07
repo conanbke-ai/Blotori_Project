@@ -8,6 +8,7 @@ on:
       - 'lib/**'
       - 'public/**'
       - 'scripts/qa/validate-*'
+      - 'scripts/validate-dual-browser-parity.mjs'
       - '.github/workflows/composer-integration-e2e.yml'
   pull_request:
     paths:
@@ -15,6 +16,7 @@ on:
       - 'lib/**'
       - 'public/**'
       - 'scripts/qa/validate-*'
+      - 'scripts/validate-dual-browser-parity.mjs'
       - '.github/workflows/composer-integration-e2e.yml'
   workflow_dispatch:
 
@@ -54,14 +56,9 @@ jobs:
           test -n "$LAN_IP"
           export BLOTORI_LOCAL_URL="http://127.0.0.1:3100"
           export BLOTORI_NETWORK_URL="http://$LAN_IP:3100"
-          node scripts/qa/validate-dual-origin-draft-storage.mjs
-          node scripts/qa/validate-pack-dual-origin.mjs
-          node scripts/qa/validate-editorial-visual-dual-origin.mjs
-          node scripts/qa/validate-editorial-visual-grammar.mjs
-          BLOTORI_MOBILE_LAYOUT_DIAGNOSTIC_DIR=/tmp/blotori-mobile-layout-diagnostics node scripts/qa/validate-mobile-copy-toolbar.mjs
-          node scripts/qa/validate-image-clipboard-dual-origin.mjs
-          node scripts/qa/validate-layout-plan-feedback-dual-origin.mjs
-          BLOTORI_FOOD_PREVIEW_DIAGNOSTIC_DIR=/tmp/blotori-food-preview-diagnostics node scripts/qa/validate-food-preview-decoration-browser.mjs
+          export BLOTORI_MOBILE_LAYOUT_DIAGNOSTIC_DIR=/tmp/blotori-mobile-layout-diagnostics
+          export BLOTORI_FOOD_PREVIEW_DIAGNOSTIC_DIR=/tmp/blotori-food-preview-diagnostics
+          npm run qa:browser:dual
       - name: Upload mobile layout diagnostics
         if: always()
         uses: actions/upload-artifact@v4
