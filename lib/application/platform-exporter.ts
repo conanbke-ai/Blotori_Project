@@ -1,8 +1,9 @@
 import type { BlogDraft, BlogSection, ImagePlan, PlatformExport, PlatformId, TextAlign, TextEmphasis } from "../domain/types";
 import { projectPublicationBody, type PublicationBodyPart } from "../domain/publication-body";
 import { getPlatformCapabilities } from "../domain/platform-capabilities";
-import { FACT_INTEGRITY_BLOCKING_WARNING_PREFIX } from "../domain/content-layout-plan-contract";
-import { validFoodReviewFactPlan, validateFoodReviewDraftFacts } from "../domain/food-review";
+import { canExportDraft } from "../domain/publication-export-policy";
+
+export { canExportDraft } from "../domain/publication-export-policy";
 
 export type EmbeddedImageMime = "image/png" | "image/jpeg" | "image/webp";
 export interface EmbeddedImage {
@@ -10,22 +11,6 @@ export interface EmbeddedImage {
   src: string;
   mimeType: EmbeddedImageMime;
   byteLength: number;
-}
-
-export function canExportDraft(draft: BlogDraft): boolean {
-  if (draft.contentLayoutPlan) {
-    const source = draft.contentLayoutPlan.source;
-    const foodReviewScope = source.categoryId === "food" && source.presetId === "restaurant-review";
-    const layoutFactPlan = draft.contentLayoutPlan.factPlan;
-    const draftFactPlan = draft.factIntegrityPlan;
-    if (foodReviewScope) {
-      if (!validFoodReviewFactPlan(layoutFactPlan) || !validFoodReviewFactPlan(draftFactPlan)
-        || JSON.stringify(layoutFactPlan) !== JSON.stringify(draftFactPlan)) return false;
-    } else if (layoutFactPlan !== undefined || draftFactPlan !== undefined) return false;
-  }
-  if (draft.factIntegrityPlan !== undefined) return validFoodReviewFactPlan(draft.factIntegrityPlan)
-    && validateFoodReviewDraftFacts(draft, draft.factIntegrityPlan).length === 0;
-  return !draft.warnings.some((warning) => warning.startsWith(FACT_INTEGRITY_BLOCKING_WARNING_PREFIX));
 }
 
 function imageDisplayGuide(image: ImagePlan) {
