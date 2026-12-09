@@ -91,11 +91,11 @@ const { POST } = await import("../app/api/generate/route.ts");
 const { generateBlogDraft } = await import("../lib/application/generate-blog-draft.ts");
 const { makeMockDraft } = await import("../lib/infrastructure/mock-content-adapter.ts");
 
-async function request() {
+async function request(overrides = {}) {
   const response = await POST(new Request("http://localhost/api/generate", {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify(input),
+    body: JSON.stringify({ ...input, ...overrides }),
   }));
   const body = await response.json();
   assert.ok(body.requestId);
@@ -150,6 +150,33 @@ assert.equal(rag.body.draft.knowledgeGrounding.used, false);
 assert.deepEqual(rag.logs.map((event) => event.event), ["generation.started", "generation.completed", "rag.empty_result"]);
 assert.equal(calls[2]?.tools?.[0]?.type, "file_search");
 assert.equal(calls.length, 3);
+// Direct references use the same provider call, with or without hosted search.
+// The fixture tests wire bytes only; it does not ask a model to interpret the attachment.
+const fileBytes = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ncXQAAAAASUVORK5CYII=", "base64");
+const reference = {
+  id: "test-reference",
+  name: "fixture.png",
+  mimeType: "image/png",
+  size: fileBytes.length,
+  dataUrl: `data:image/png;base64,${fileBytes.toString("base64")}`,
+};
+delete process.env.OPENAI_VECTOR_STORE_ID;
+for (const withSearch of [false, true]) {
+  if (withSearch) process.env.OPENAI_VECTOR_STORE_ID = "vs_fixture";
+  const before = calls.length;
+  const attached = await request({ referenceFiles: [reference] });
+  assert.equal(attached.status, 200);
+  assert.equal(calls.length, before + 1);
+  const actual = calls[before];
+  assert.equal(actual.input[0].role, "user");
+  const [prompt, file] = actual.input[0].content;
+  assert.equal(prompt.type, "input_text");
+  assert.match(prompt.text, /사용자 직접 참고자료/);
+  assert.equal(file.type, "input_file");
+  assert.equal(file.filename, reference.name);
+  assert.deepEqual(Buffer.from(file.file_data, "base64"), fileBytes);
+  assert.equal(actual.tools?.[0]?.type, withSearch ? "file_search" : undefined);
+}
 assert.equal(fetchAttempts, 0);
 
-console.log("Provider boundary PASS (5 scenarios, 3 synthetic adapter calls, 0 network calls)");
+console.log("Provider boundary PASS (7 scenarios, 5 synthetic adapter calls, 0 network calls)");
