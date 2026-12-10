@@ -311,8 +311,20 @@ try {
   assert.match(pageSource, /validateDraftPresentationAgainstContentLayoutPlan\(draft, draft\.contentLayoutPlan\)/,
     "presentation QA must be recomputed after draft edits instead of relying on generation-time warnings");
   const storageSource = readFileSync(new URL("../lib/infrastructure/draft-workspace-storage.ts", import.meta.url), "utf8");
-  assert.match(storageSource, /optional\(value\.factIntegrityPlan, validFoodReviewFactPlan\)/,
-    "persisted drafts must runtime-validate the new fact plan before restore or save");
+  const storedDraftSource = readFileSync(new URL("../lib/domain/stored-draft.ts", import.meta.url), "utf8");
+  assert.match(storedDraftSource, /optional\(value\.factIntegrityPlan, validFoodReviewFactPlan\)/,
+    "the shared draft validator must runtime-validate a supplied food fact plan");
+  assert.match(storageSource, /import \{ isValidStoredDraft \} from "\.\.\/domain\/stored-draft";/,
+    "workspace storage must use the shared draft validator");
+  const workspaceValidator = storageSource.split("function assertWorkspace(")[1]?.split("\nfunction ")[0] ?? "";
+  assert.match(workspaceValidator, /!isValidStoredDraft\(value\.draft\)/,
+    "workspace validation must reject a draft with invalid fact provenance");
+  const loadWorkspace = storageSource.split("export async function loadActiveWorkspace(")[1]?.split("\nexport ")[0] ?? "";
+  assert.match(loadWorkspace, /assertWorkspace\(loaded\.workspace\);[\s\S]*?return loaded\.workspace;/,
+    "workspace restore must validate records before returning a draft");
+  const saveWorkspace = storageSource.split("export async function saveWorkspace(")[1]?.split("\nexport ")[0] ?? "";
+  assert.match(saveWorkspace, /assertWorkspace\(workspace\); snapshot = structuredClone\(workspace\);[\s\S]*?\.put\(snapshot\)/,
+    "workspace save must validate records before cloning and writing them");
   const promptSource = readFileSync(new URL("../lib/application/build-prompt.ts", import.meta.url), "utf8");
   const mockSource = readFileSync(new URL("../lib/infrastructure/mock-content-adapter.ts", import.meta.url), "utf8");
   assert.match(promptSource, /!projectedFactFields\.has\(key\)/,
