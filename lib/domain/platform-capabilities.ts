@@ -1,14 +1,7 @@
 import type { PlatformId } from "./types";
+import type { PlatformCapabilities } from "./platform-capability-contract";
 
-/** Export capabilities describe our serializer, never a guarantee about an external editor. */
-export interface PlatformCapabilities {
-  richText: "portable-html" | "unsupported";
-  defaultCopyMode: "plain" | "rich";
-  serializer: "naver" | "portable" | "plain";
-  images: "manual-upload";
-  externalPaste: "unverified";
-  notice: string;
-}
+export type { PlatformCapabilities } from "./platform-capability-contract";
 
 const portable: PlatformCapabilities = {
   richText: "portable-html", defaultCopyMode: "rich", serializer: "portable",
