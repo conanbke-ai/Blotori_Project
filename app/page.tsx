@@ -5,7 +5,8 @@ import { composeGenerationRequest } from "../lib/application/compose-generation-
 import { auditDraftBeforePublish } from "../lib/application/audit-draft-before-publish";
 import { buildPlatformExport, canExportDraft } from "../lib/application/platform-exporter";
 import { copyPlatformContent, copyResultMessage, prepareClipboardImages } from "../lib/browser/copy-platform-content";
-import { isValidStoredDraft, loadDraftImages } from "../lib/infrastructure/draft-workspace-storage";
+import { isValidStoredDraft } from "../lib/domain/stored-draft";
+import { loadDraftImages } from "../lib/infrastructure/draft-workspace-storage";
 import PlatformExportPreview from "./PlatformExportPreview";
 import DraftImageControl from "./DraftImageControl";
 import LayoutPlanStatus from "./LayoutPlanStatus";
