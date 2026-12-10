@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import OpenAI from "openai";
+import { resolveMockRuntimeHealth } from "../../../lib/domain/api-runtime-health";
 
 export const runtime = "nodejs";
 
@@ -49,6 +50,14 @@ export async function GET(request: Request) {
   const model = process.env.OPENAI_MODEL || "gpt-5.6-luna";
   const diag = diagnostics();
   const knowledge = knowledgeStatus();
+
+  const mockHealth = resolveMockRuntimeHealth({
+    apiKeyDetected: Boolean(apiKey),
+    mockModeEnabled: process.env.BLOTORI_MOCK_MODE === "true",
+  });
+  if (mockHealth) {
+    return NextResponse.json({ ...mockHealth, knowledge, diagnostics: diag });
+  }
 
   if (!apiKey) {
     return NextResponse.json({
