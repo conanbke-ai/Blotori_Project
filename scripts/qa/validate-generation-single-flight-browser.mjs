@@ -72,7 +72,9 @@ try {
   });
   const health = await context.request.get(new URL("/api/health", app).href, { maxRedirects: 0, maxRetries: 0 });
   assert.equal(health.status(), 200);
-  assert.equal((await health.json()).keyDetected, false, "Disable all Provider keys before running this fixture.");
+  const mockHealth = await health.json();
+  assert.equal(mockHealth.keyDetected, false, "Disable all Provider keys before running this fixture.");
+  assert.equal(mockHealth.mockMode, true, "Start the keyless fixture in mock mode.");
 
   const posts = [];
   const forwarded = [];
@@ -119,6 +121,57 @@ try {
   const page = await context.newPage();
   page.setDefaultTimeout(15_000);
   await page.goto(app.href, { waitUntil: "domcontentloaded" });
+  const mockSummary = page.getByLabel("연결 상태: 로컬 모의 모드");
+  await mockSummary.waitFor({ timeout: 5_000 });
+  await mockSummary.click();
+  await page.locator(".devStatusPopover .apiStatus").getByText("로컬 모의 생성", { exact: true }).waitFor();
+  await page.locator(".devStatusPopover .costBadge").getByText("0회 / 글", { exact: true }).waitFor();
+  assert.equal(await page.locator(".settingsRail .apiWarning").count(), 0);
+  const healthRefresh = page.waitForResponse((response) => response.url() === new URL("/api/health", app).href);
+  await page.getByRole("button", { name: "모의 상태 다시 확인" }).click();
+  assert.equal((await (await healthRefresh).json()).mockMode, true);
+  await mockSummary.waitFor();
+  await mockSummary.click();
+
+  for (const fixture of [
+    {
+      body: { ok: false, keyDetected: false, verified: false, message: "합성 키 미설정", model: "-" },
+      label: "API 설정 필요",
+      warning: "합성 키 미설정",
+    },
+    {
+      body: { ok: true, keyDetected: true, verified: true, message: "합성 연결 확인", model: "fixture-model" },
+      label: "API 연결 확인됨",
+    },
+  ]) {
+    const statusPage = await context.newPage();
+    try {
+      await statusPage.route(new URL("/api/health", app).href, (route) => route.fulfill({
+        json: fixture.body,
+      }));
+      await statusPage.goto(app.href, { waitUntil: "domcontentloaded" });
+      const summary = statusPage.getByLabel(`연결 상태: ${fixture.label}`);
+      await summary.waitFor();
+      await summary.click();
+      await statusPage.locator(".devStatusPopover .costBadge").getByText("1회 / 글", { exact: true }).waitFor();
+      const warning = statusPage.locator(".settingsRail .apiWarning");
+      if (fixture.warning) assert.equal(await warning.textContent(), fixture.warning);
+      else assert.equal(await warning.count(), 0);
+    } finally {
+      await statusPage.close();
+    }
+  }
+
+  const mobileStatus = await context.newPage();
+  try {
+    await mobileStatus.setViewportSize({ width: 390, height: 844 });
+    await mobileStatus.goto(app.href, { waitUntil: "domcontentloaded" });
+    await mobileStatus.getByText("로컬 모의 모드 · 외부 AI를 호출하지 않아요.", { exact: true }).waitFor();
+    assert.equal(await mobileStatus.locator(".settingsRail .apiWarning").count(), 0);
+  } finally {
+    await mobileStatus.close();
+  }
+
   const storage = page.locator(".draftStorageStatus");
   await storage.and(page.locator('[data-state="ready"]')).waitFor();
   await page.getByLabel("게시 플랫폼 *").selectOption("wordpress");
