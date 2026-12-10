@@ -55,6 +55,7 @@ type ComposerForm = Omit<GenerateRequest, "platformId"> & { platformId: Platform
 type ApiHealth = {
   ok: boolean;
   keyDetected: boolean;
+  mockMode?: boolean;
   model: string;
   verified: boolean;
   message: string;
@@ -230,15 +231,18 @@ export default function Home() {
   const hasTopic = Boolean(form.presetId || form.freeTopic?.trim());
   const canGenerate = storageReady && Boolean(form.platformId) && (form.platformId !== "other" || Boolean(form.otherPlatform?.trim())) && hasTopic;
   const platformClass = form.platformId ? `platform-${form.platformId}` : "platform-generic";
+  const isLocalMock = apiHealth?.ok === true && apiHealth.keyDetected === false && apiHealth.mockMode === true;
   const connectionLabel = healthLoading
     ? "연결 확인 중"
-    : !apiHealth
-      ? "연결 상태 확인 전"
-      : apiHealth.verified && apiHealth.ok
-        ? "API 연결 확인됨"
-        : apiHealth.keyDetected
-          ? "API 키 감지됨"
-          : "API 설정 필요";
+    : isLocalMock
+      ? "로컬 모의 모드"
+      : !apiHealth
+        ? "연결 상태 확인 전"
+        : apiHealth.verified && apiHealth.ok
+          ? "API 연결 확인됨"
+          : apiHealth.keyDetected
+            ? "API 키 감지됨"
+            : "API 설정 필요";
   const connectionTone = healthLoading ? "checking" : apiHealth?.ok ? "ok" : "bad";
 
   function patch(next: Partial<ComposerForm>) {
@@ -449,10 +453,10 @@ export default function Home() {
             <summary aria-label={`연결 상태: ${connectionLabel}`}><span className={`connectionSummary ${connectionTone}`}><i />{connectionLabel}</span></summary>
             <div className="devStatusPopover">
               <strong className="diagnosticTitle">연결 상세 진단</strong>
-              <div className={`apiStatus ${apiHealth?.ok ? "ok" : "bad"}`} title={apiHealth?.message ?? "API 상태 확인 중"}><span className="apiDot" /><span>{apiHealth ? (apiHealth.keyDetected ? "API 키 감지" : "API 키 미감지") : "API 확인 중"}</span>{apiHealth?.model && <small>{apiHealth.model}</small>}</div>
+              <div className={`apiStatus ${apiHealth?.ok ? "ok" : "bad"}`} title={apiHealth?.message ?? "API 상태 확인 중"}><span className="apiDot" /><span>{isLocalMock ? "로컬 모의 생성" : apiHealth ? (apiHealth.keyDetected ? "API 키 감지" : "API 키 미감지") : "API 확인 중"}</span>{apiHealth?.model && <small>{apiHealth.model}</small>}</div>
               <p className="apiStatusMessage">{apiHealth?.message ?? "서버 설정을 확인하고 있습니다."}</p>
-              <button className="ghost" onClick={() => void loadApiHealth(true)} disabled={healthLoading}>{healthLoading ? "확인 중…" : "연결 테스트"}</button>
-              <div className="costBadge"><span>AI 기본 호출</span><strong>1회 / 글</strong></div>
+              <button className="ghost" onClick={() => void loadApiHealth(!isLocalMock)} disabled={healthLoading}>{healthLoading ? "확인 중…" : isLocalMock ? "모의 상태 다시 확인" : "연결 테스트"}</button>
+              <div className="costBadge"><span>{isLocalMock ? "외부 AI 호출" : "AI 기본 호출"}</span><strong>{isLocalMock ? "0회 / 글" : "1회 / 글"}</strong></div>
             </div>
           </details>
         </div>
@@ -512,7 +516,7 @@ export default function Home() {
             <Field label="기타 조건·요청"><textarea value={form.extraConditions ?? ""} onChange={(e) => patch({ extraConditions: e.target.value })} rows={3} placeholder="꼭 넣을 내용, 제외할 표현, 별도 요청" /></Field>
           </SettingGroup>
 
-          <div className="controlsActionDock stickyGenerateDock">{error && <div className="errorBox stickyError" role="alert">{error}</div>}{!apiHealth?.keyDetected && apiHealth && <div className="apiWarning">{apiHealth.message}</div>}{!canGenerate && <div className="inputRequirement">플랫폼과 추천 주제 또는 자유 주제를 입력하면 생성할 수 있어요.</div>}<button className="primary generatePrimary" onClick={generate} disabled={loading || !canGenerate}>{loading ? "블로토리가 초안을 만드는 중…" : "✦ 블로그 초안 만들기"}</button><small>입력한 자료·문체·옵션을 반영해 하나의 초안으로 정리해요.</small></div>
+          <div className="controlsActionDock stickyGenerateDock">{error && <div className="errorBox stickyError" role="alert">{error}</div>}{!isLocalMock && !apiHealth?.keyDetected && apiHealth && <div className="apiWarning">{apiHealth.message}</div>}{!canGenerate && <div className="inputRequirement">플랫폼과 추천 주제 또는 자유 주제를 입력하면 생성할 수 있어요.</div>}<button className="primary generatePrimary" onClick={generate} disabled={loading || !canGenerate}>{loading ? "블로토리가 초안을 만드는 중…" : "✦ 블로그 초안 만들기"}</button>{isLocalMock && <small>로컬 모의 모드 · 외부 AI를 호출하지 않아요.</small>}<small>입력한 자료·문체·옵션을 반영해 하나의 초안으로 정리해요.</small></div>
         </aside>}
 
         <section className="panel previewPanel appPreviewPanel previewStage" data-mobile-panel="preview">
