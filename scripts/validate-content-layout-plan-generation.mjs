@@ -38,6 +38,12 @@ try {
     applyContentLayoutPlanToGeneratedDraft,
     generateBlogDraft,
   } = require("../lib/application/generate-blog-draft.ts");
+  const draftFinalizer = require("../lib/application/finalize-generated-draft.ts");
+  assert.equal(
+    applyContentLayoutPlanToGeneratedDraft,
+    draftFinalizer.applyContentLayoutPlanToGeneratedDraft,
+    "legacy callers must use the same extracted draft finalizer",
+  );
   const { makeMockDraft } = require("../lib/infrastructure/mock-content-adapter.ts");
   const { buildPlatformExport } = require("../lib/application/platform-exporter.ts");
   const { readLayoutPlanStatus } = require("../app/LayoutPlanStatus.tsx");
