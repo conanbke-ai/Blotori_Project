@@ -1,23 +1,29 @@
 import type { BlogDraft, ImagePlan } from "../domain/types";
+import type { PublicationBodyPart } from "../domain/publication-body";
+import { matchPublicationEmphasis } from "./publication-emphasis";
 
 function imageDisplayGuide(image: ImagePlan) {
   return image.display
     ? `표시 너비 ${image.display.widthPercent}% · ${image.display.align === "left" ? "왼쪽" : image.display.align === "right" ? "오른쪽" : "가운데"} 정렬`
     : "표시 너비·정렬은 게시 편집기에서 확인";
 }
-export function naverFormattingGuide(draft: BlogDraft) {
+export function naverFormattingGuide(draft: BlogDraft, parts: readonly PublicationBodyPart[]) {
   const lines = [
     "기본 색상·강조·정렬은 서식 포함 복사로 전달합니다. 네이버에서 유지되는지는 붙여넣은 뒤 확인해 주세요.",
     "이 브라우저에 원본이 저장된 이미지는 서식 포함 복사의 HTML에 함께 넣습니다. 네이버 스마트에디터의 Base64/인라인 이미지 수용 여부는 확인되지 않았으므로 붙여넣은 뒤 반드시 확인해 주세요.",
   ];
   if (draft.presentation?.titleAlign === "center") lines.push("제목 입력란: 가운데 정렬 권장");
-  for (const section of draft.sections) {
+  for (const part of parts) {
+    if (part.kind !== "section") continue;
+    const { section } = part;
     const treatments: string[] = [];
     const p = section.presentation;
     if (p?.headingAlign === "center") treatments.push("소제목 가운데 정렬");
     if (p?.visualStyle && !["standard", "glossary"].includes(p.visualStyle)) treatments.push(`${p.visualStyle === "key-point" ? "핵심 포인트" : p.visualStyle === "callout" ? "안내" : "인용"} 강조는 인라인 서식으로 복사됨; 네이버 편집기에 붙인 후 보존 여부 확인`);
+    const applied = new Set(section.paragraphs.flatMap((text) =>
+      Array.from(matchPublicationEmphasis(text, p?.emphasis), ({ item }) => item)));
     for (const emphasis of p?.emphasis ?? []) {
-      if (section.paragraphs.some((text) => text.includes(emphasis.phrase))) treatments.push(`${emphasis.kind === "bold" ? "굵게" : emphasis.kind === "accent" ? "포인트색" : "하이라이트"}: “${emphasis.phrase}”`);
+      if (applied.has(emphasis)) treatments.push(`${emphasis.kind === "bold" ? "굵게" : emphasis.kind === "accent" ? "포인트색" : "하이라이트"}: “${emphasis.phrase}”`);
     }
     if (treatments.length) lines.push(`${section.heading}: ${treatments.join(" · ")}`);
   }

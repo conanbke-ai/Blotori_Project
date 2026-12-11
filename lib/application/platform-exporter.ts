@@ -28,7 +28,7 @@ export function buildPlatformExport(draft: BlogDraft, platformId: PlatformId, em
     html: capabilities.richText === "unsupported" ? undefined : buildRichHtml(parts, draft, platformId, capabilities.serializer === "naver", embeddedImages),
     tagsText: draft.tags.map((tag) => `#${tag.replace(/^#/, "")}`).join(" "),
     imageGuideText: buildImageGuide(draft),
-    formattingGuide: platformId === "naver" ? naverFormattingGuide(draft) : undefined,
+    formattingGuide: platformId === "naver" ? naverFormattingGuide(draft, parts) : undefined,
     clipboardMode: capabilities.defaultCopyMode,
     capabilities,
   };

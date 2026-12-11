@@ -43,6 +43,32 @@ try {
   assert.match(firstNaver.imageGuideText, /삭제되거나 찾을 수 없는 섹션\(missing\) 뒤/);
   assert.match(firstNaver.imageGuideText, /표시 너비 75% · 오른쪽 정렬/);
   assert.match(buildPlatformExport({ ...draft, images: [] }, "naver").imageGuideText, /계획된 이미지 슬롯이 없습니다/);
+  // The editor guide must describe spans that the clipboard HTML actually contains.
+  const overlapping = { ...draft, sections: [{
+    ...draft.sections[0],
+    paragraphs: ["긴 강조 문구", "IMG-HERO"],
+    presentation: { emphasis: [
+      { phrase: "긴 강조", kind: "bold" },
+      { phrase: "긴 강조 문구", kind: "accent" },
+      { phrase: "IMG-HERO", kind: "highlight" },
+    ] },
+  }] };
+  const overlappingExport = buildPlatformExport(overlapping, "naver");
+  const emphasisSpans = (html) => {
+    const $ = load(html);
+    return $("span").map((_, span) => $(span).text()).get();
+  };
+  assert.deepEqual(emphasisSpans(overlappingExport.html), ["긴 강조 문구"]);
+  assert.match(overlappingExport.formattingGuide, /포인트색: “긴 강조 문구”/);
+  assert.doesNotMatch(overlappingExport.formattingGuide, /굵게: “긴 강조”/);
+  assert.doesNotMatch(overlappingExport.formattingGuide, /하이라이트: “IMG-HERO”/);
+  const nonOverlapping = { ...overlapping, sections: [{
+    ...overlapping.sections[0],
+    paragraphs: [...overlapping.sections[0].paragraphs, "긴 강조 따로"],
+  }] };
+  const nonOverlappingExport = buildPlatformExport(nonOverlapping, "naver");
+  assert.deepEqual(emphasisSpans(nonOverlappingExport.html), ["긴 강조 문구", "긴 강조"]);
+  assert.match(nonOverlappingExport.formattingGuide, /굵게: “긴 강조”/);
   for (const [platform, mode] of Object.entries(modes)) {
     const exported = buildPlatformExport(draft, platform);
     assert.equal(exported.clipboardMode, mode);
