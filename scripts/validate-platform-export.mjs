@@ -37,9 +37,16 @@ try {
   deepFreeze(draft);
   const modes = { naver: "rich", tistory: "rich", blogger: "rich", wordpress: "rich", brunch: "plain", other: "rich" };
   const firstNaver = buildPlatformExport(draft, "naver");
+  assert.match(firstNaver.formattingGuide, /제목 입력란: 가운데 정렬 권장/);
+  assert.match(firstNaver.formattingGuide, /포인트색: “긴 강조 문구”/);
+  assert.doesNotMatch(firstNaver.formattingGuide, /없는 문구/);
+  assert.match(firstNaver.imageGuideText, /삭제되거나 찾을 수 없는 섹션\(missing\) 뒤/);
+  assert.match(firstNaver.imageGuideText, /표시 너비 75% · 오른쪽 정렬/);
+  assert.match(buildPlatformExport({ ...draft, images: [] }, "naver").imageGuideText, /계획된 이미지 슬롯이 없습니다/);
   for (const [platform, mode] of Object.entries(modes)) {
     const exported = buildPlatformExport(draft, platform);
     assert.equal(exported.clipboardMode, mode);
+    if (platform !== "naver") assert.equal(exported.formattingGuide, undefined);
     assert.equal(exported.titleText, draft.title);
     assert.equal(exported.tagsText, "#tag #<unsafe>");
     assert.ok(!exported.plainText.includes(draft.title));
