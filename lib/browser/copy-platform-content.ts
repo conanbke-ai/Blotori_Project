@@ -111,6 +111,7 @@ export async function copyPlatformContent(
   mode: "rich" | "plain",
   clipboard: ClipboardPort = browserClipboard(),
   prepareRich?: () => Promise<RichCopyPreparation>,
+  canStartFallback: () => boolean = () => true,
 ): Promise<CopyResult> {
   let preparedValue: RichCopyPreparation | undefined;
   let richFailure: "preparation" | "clipboard" | undefined;
@@ -134,6 +135,10 @@ export async function copyPlatformContent(
       } else richFailure = "clipboard";
       // Retry only with the already requested plain-text representation.
     }
+  }
+  // A newer copy can start while the rich write is pending.
+  if (mode === "rich" && !canStartFallback()) {
+    return { status: "failed", format: null, fallback: false };
   }
   try {
     await clipboard.writePlain(content.plainText);
