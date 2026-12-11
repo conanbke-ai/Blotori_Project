@@ -360,7 +360,9 @@ export default function Home() {
         return { html: exported.html, images: prepared.report };
       }
       : undefined;
-    const result = await copyPlatformContent(platformExport, mode, undefined, prepareRich);
+    const result = await copyPlatformContent(
+      platformExport, mode, undefined, prepareRich, () => copyRequest.current === request,
+    );
     if (copyRequest.current !== request) return;
     setCopiedImageGuide(result.status === "copied" && result.format === "rich" && draft && platformId && preparedGuide.text
       ? { draft, platformId, text: preparedGuide.text } : null);

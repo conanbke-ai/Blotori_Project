@@ -4,6 +4,7 @@ import { chromium } from 'playwright';
 const origins = [['localhost', process.env.BLOTORI_LOCAL_URL], ['network', process.env.BLOTORI_NETWORK_URL]];
 if (origins.some(([, url]) => !url)) throw new Error('Both QA origins are required');
 const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/2ZkAAAAASUVORK5CYII=', 'base64');
+const freshIntro = '최신 원고의 합성 본문';
 const draft = {
   title: '이미지 포함 복사 검증', titleCandidates: ['이미지 포함 복사 검증'],
   summary: 'QA', intro: ['도입부 문장'], sections: [
@@ -32,16 +33,17 @@ try {
         Object.defineProperty(window, 'ClipboardItem', { configurable:true, value:QAClipboardItem });
         Object.defineProperty(navigator,'clipboard',{configurable:true,value:{
           write:async(items)=>{
-            if (window.__clipboardQAFail) throw new Error('synthetic rich failure');
-            if (window.__clipboardQAHold) {
-              window.__clipboardQAHold = false;
+            if (window.__clipboardQAFail || window.__clipboardQARichFail) throw new Error('synthetic rich failure');
+            const hold = window.__clipboardQAHold;
+            window.__clipboardQAHold = false;
+            const item=items[0];
+            const html=await (await item.getType('text/html')).text();
+            const plain=await (await item.getType('text/plain')).text();
+            if (hold) {
               await new Promise((_, reject) => {
                 window.__clipboardQARelease = () => reject(new Error('synthetic late rich failure'));
               });
             }
-            const item=items[0];
-            const html=await (await item.getType('text/html')).text();
-            const plain=await (await item.getType('text/plain')).text();
             window.__clipboardQA.push({html,plain,types:item.types});
           },
           writeText:async(plain)=>{
@@ -53,7 +55,9 @@ try {
       let apiCalls=0;
       await ctx.route('**/api/generate', route=>{
         apiCalls++;
-        const nextDraft = apiCalls === 1 ? draft : { ...draft, title: apiCalls === 2 ? '새 합성 원고' : '세 번째 합성 원고', images: [] };
+        const nextDraft = apiCalls === 1 ? draft : {
+          ...draft, title: apiCalls === 2 ? '새 합성 원고' : '세 번째 합성 원고', intro: [freshIntro], images: [],
+        };
         return route.fulfill({status:200,contentType:'application/json',body:JSON.stringify({draft:nextDraft,mode:'mock',requestId:'clipboard-qa'})});
       });
       await ctx.route('**/api/health**',route=>route.fulfill({status:200,contentType:'application/json',body:JSON.stringify({ok:true,keyDetected:true,verified:false,message:'QA'})}));
@@ -140,16 +144,36 @@ try {
       const freshGuide = await guide.textContent();
       assert.match(freshFeedback, /서식을 포함해 복사했어요/);
       assert.match(freshGuide, /최근 서식 포함 복사 결과/);
-      const clipboardCount = await page.evaluate(() => window.__clipboardQA.length);
-      await page.evaluate(() => window.__clipboardQARelease());
-      await page.waitForFunction((count) => window.__clipboardQA.length === count + 1, clipboardCount);
-      const lateCopy = await page.evaluate(() => window.__clipboardQA.at(-1));
-      assert.deepEqual(lateCopy.types, ['text/plain'], 'The older request must actually finish as a plain fallback');
+      const beforeLateFailure = await page.evaluate(() => ({
+        count: window.__clipboardQA.length,
+        payload: window.__clipboardQA.at(-1),
+      }));
+      assert.deepEqual(beforeLateFailure.payload.types, ['text/html', 'text/plain']);
+      assert.ok(beforeLateFailure.payload.plain.includes(freshIntro));
+      assert.ok(beforeLateFailure.payload.html.includes(freshIntro));
+      const afterLateFailure = await page.evaluate(async () => {
+        window.__clipboardQARelease();
+        // The held write has already read the prepared blobs. Advance a task
+        // so its rejection and any resulting writeText microtasks settle.
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        return { count: window.__clipboardQA.length, payload: window.__clipboardQA.at(-1) };
+      });
+      assert.deepEqual(afterLateFailure.payload, beforeLateFailure.payload,
+        'The older plain fallback must not overwrite the latest rich payload');
+      assert.equal(afterLateFailure.count, beforeLateFailure.count);
       assert.equal(await feedback.textContent(), freshFeedback);
       assert.equal(await guide.textContent(), freshGuide);
       assert.match(await richButton.textContent(), /복사됨/);
 
-      await page.evaluate(() => { window.__clipboardQAFail = true; });
+      await page.evaluate(() => { window.__clipboardQARichFail = true; });
+      await richButton.click();
+      await feedback.getByText(/텍스트만 복사됐어요/).waitFor();
+      const latestFallback = await page.evaluate(() => window.__clipboardQA.at(-1));
+      assert.deepEqual(latestFallback, { plain: beforeLateFailure.payload.plain, types: ['text/plain'] });
+      await page.evaluate(() => {
+        window.__clipboardQARichFail = false;
+        window.__clipboardQAFail = true;
+      });
       await richButton.click();
       await feedback.getByText(/복사하지 못했어요/).waitFor();
       assert.doesNotMatch(await guide.textContent(), /최근 서식 포함 복사 결과/);
@@ -163,7 +187,7 @@ try {
       assert.doesNotMatch(await guide.textContent(), /최근 서식 포함 복사 결과/);
       assert.doesNotMatch(await richButton.textContent(), /복사됨/);
       assert.equal(apiCalls,3);
-      results.push({origin:name,status:'PASS',images:2,orphanGuide:true,copyScope:true,lateFallback:true,latestFailure:true,paidApiCalls:0});
+      results.push({origin:name,status:'PASS',images:2,orphanGuide:true,copyScope:true,latestPayloadPreserved:true,latestFallback:true,latestFailure:true,paidApiCalls:0});
     } catch(e) {results.push({origin:name,status:'FAIL',reason:String(e).slice(0,600)});}
     finally {await ctx.close();}
   }
