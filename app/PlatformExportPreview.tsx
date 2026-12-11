@@ -16,7 +16,7 @@ export default function PlatformExportPreview({ exported, feedback }: { exported
     </details>
     <details className="platformExportDetails imageGuideDetails">
       <summary>별도 이미지 가이드 확인</summary>
-      <p>원본 이미지는 본문 복사에 자동 첨부되지 않습니다. 이 편집자용 가이드를 참고해 게시 편집기에서 직접 업로드해 주세요.</p>
+      <p>복사 HTML에 포함되지 않았거나 붙여넣은 뒤 보이지 않는 이미지는 게시 편집기에서 원본을 직접 업로드해 주세요.</p>
       <pre className="platformExportDocument" data-image-guide-preview>{exported.imageGuideText}</pre>
     </details>
   </div>;

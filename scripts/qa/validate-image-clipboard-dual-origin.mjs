@@ -10,7 +10,11 @@ const draft = {
     { id: 'sec-1', heading: '본문 제목', paragraphs: ['본문 첫 번째 문장'], presentation: { visualStyle: 'callout' } },
   ], closing: ['끝맺음 문장'], tags: ['QA'],
   images: [{id:'img-1', role:'CONTEXT', label:'검증용 이미지', placement:'본문 제목 뒤', afterSectionId:'sec-1',
-    ratio:'1:1', size:'1x1', prompt:'QA only', display:{widthPercent:50,align:'right'}}],
+    ratio:'1:1', size:'1x1', prompt:'QA only', display:{widthPercent:50,align:'right'}},
+    {id:'orphan-present', role:'CONTEXT', label:'삭제된 섹션의 사진', placement:'이전 위치', afterSectionId:'deleted',
+      ratio:'1:1', size:'1x1', prompt:'QA only'},
+    {id:'orphan-missing', role:'CONTEXT', label:'원본 없는 사진', placement:'이전 위치', afterSectionId:'deleted',
+      ratio:'1:1', size:'1x1', prompt:'QA only'}],
   warnings: []
 };
 const browser = await chromium.launch({headless:true});
@@ -52,6 +56,27 @@ try {
       await fileInput.waitFor({timeout:15000});
       await fileInput.setInputFiles({name:'qa-pixel.png',mimeType:'image/png',buffer:png});
       await page.locator('img[data-draft-image="img-1"]').waitFor({timeout:10000});
+      // A restored draft can contain an original for a slot whose section no longer exists.
+      await page.locator('.draftStorageStatus[data-state="saved"]').waitFor();
+      await page.evaluate(async (bytes) => {
+        const db = await new Promise((resolve, reject) => {
+          const open = indexedDB.open('blotori-draft-workspace', 1);
+          open.onsuccess = () => resolve(open.result);
+          open.onerror = () => reject(open.error);
+        });
+        try {
+          await new Promise((resolve, reject) => {
+            const tx = db.transaction(['meta', 'images'], 'readwrite');
+            const pointer = tx.objectStore('meta').get('activeWorkspace');
+            pointer.onsuccess = () => tx.objectStore('images').put({
+              draftId: pointer.result.draftId, imageId: 'orphan-present', name: 'orphan.png',
+              updatedAt: new Date().toISOString(), blob: new Blob([Uint8Array.from(bytes)], { type: 'image/png' }),
+            });
+            tx.oncomplete = resolve;
+            tx.onabort = () => reject(tx.error);
+          });
+        } finally { db.close(); }
+      }, [...png]);
       await page.locator('[data-copy-platform]').click();
       await page.waitForFunction(()=>window.__clipboardQA?.length>0,null,{timeout:15000});
       const item=await page.evaluate(()=>window.__clipboardQA[0]);
@@ -67,8 +92,16 @@ try {
       assert.match(item.html, /width\s*:\s*50%/, 'Copied HTML should retain 50% width');
       assert.match(item.html, /text-align\s*:\s*right/, 'Copied HTML should retain right alignment');
       assert.ok(item.plain.includes('본문 첫 번째 문장'),'Missing plain fallback text');
+      assert.match(item.html, /alt="삭제된 섹션의 사진"[^>]*><\/p>\s*$/);
+      assert.doesNotMatch(item.html, /원본 없는 사진/);
+      await page.locator('.imageGuideDetails summary').click();
+      const guide = page.locator('[data-image-guide-preview]');
+      await guide.getByText(/최근 서식 포함 복사 결과/).waitFor();
+      const guideText = await guide.textContent();
+      assert.match(guideText, /내부 슬롯: orphan-present[\s\S]*?복사 HTML: 본문 끝에 포함/);
+      assert.match(guideText, /내부 슬롯: orphan-missing[\s\S]*?복사 HTML: 원본 없음 · HTML 미포함/);
       assert.equal(apiCalls,1);
-      results.push({origin:name,status:'PASS',images:1,rich:true,paidApiCalls:0});
+      results.push({origin:name,status:'PASS',images:2,orphanGuide:true,rich:true,paidApiCalls:0});
     } catch(e) {results.push({origin:name,status:'FAIL',reason:String(e).slice(0,600)});}
     finally {await ctx.close();}
   }

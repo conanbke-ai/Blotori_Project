@@ -125,6 +125,7 @@ export default function Home() {
   const [mode, setMode] = useState<"mock" | "api" | null>(null);
   const [copied, setCopied] = useState("");
   const [copyFeedback, setCopyFeedback] = useState("");
+  const [copiedImageGuide, setCopiedImageGuide] = useState<{ draft: BlogDraft; platformId: PlatformId; text: string } | null>(null);
   const [copyToolsOpen, setCopyToolsOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(true);
   const [guideOpen, setGuideOpen] = useState(true);
@@ -227,6 +228,8 @@ export default function Home() {
   const platformExport = useMemo(() => draft && form.platformId && canExportDraft(draft)
     ? buildPlatformExport(draft, form.platformId)
     : null, [draft, form.platformId]);
+  const imageGuideText = copiedImageGuide?.draft === draft && copiedImageGuide.platformId === form.platformId
+    ? `최근 서식 포함 복사 결과\n\n${copiedImageGuide.text}` : platformExport?.imageGuideText;
 
   const hasTopic = Boolean(form.presetId || form.freeTopic?.trim());
   const canGenerate = storageReady && Boolean(form.platformId) && (form.platformId !== "other" || Boolean(form.otherPlatform?.trim())) && hasTopic;
@@ -320,17 +323,23 @@ export default function Home() {
   async function copyPlatformDraft(mode: "rich" | "plain") {
     if (!platformExport) return;
     const platformId = form.platformId;
+    const preparedGuide: { text?: string } = {};
     const prepareRich = mode === "rich" && draft && platformId
       ? async () => {
         if (!draftId) throw new Error("Draft image storage is not ready");
         const assets = await loadDraftImages(draftId);
         const prepared = await prepareClipboardImages(draft.images, assets);
-        const exported = buildPlatformExport(draft, platformId, prepared.embeddedImages);
+        const missingImageIds = prepared.report.omitted
+          .filter(({ reason }) => reason === "not-uploaded").map(({ imageId }) => imageId);
+        const exported = buildPlatformExport(draft, platformId, prepared.embeddedImages, missingImageIds);
         if (!exported.html) throw new Error("Rich export unavailable");
+        preparedGuide.text = exported.imageGuideText;
         return { html: exported.html, images: prepared.report };
       }
       : undefined;
     const result = await copyPlatformContent(platformExport, mode, undefined, prepareRich);
+    setCopiedImageGuide(result.status === "copied" && result.format === "rich" && draft && platformId && preparedGuide.text
+      ? { draft, platformId, text: preparedGuide.text } : null);
     setCopyFeedback(copyResultMessage(result, platformId || undefined));
     if (result.status === "copied") {
       const completeRich = result.format === "rich" && (!result.images || result.images.omitted.length === 0);
@@ -346,8 +355,8 @@ export default function Home() {
   }
 
   async function copyImageGuide() {
-    if (!platformExport) return;
-    await copyText(platformExport.imageGuideText, "image-guide");
+    if (!imageGuideText) return;
+    await copyText(imageGuideText, "image-guide");
   }
 
   async function copyFromMoreActions(action: () => Promise<void>) {
@@ -585,7 +594,7 @@ export default function Home() {
                 <button className="ghost" data-copy-tags onClick={() => void copyFromMoreActions(copyTags)}>{copied === "tags" ? "태그 복사됨 ✓" : "태그 복사"}</button>
               </div>
             </div><button className="ghost" onClick={() => scrollPreview("bottom")}>↓ END</button></div>
-            <PlatformExportPreview exported={platformExport} feedback={copyFeedback} />
+            <PlatformExportPreview exported={{ ...platformExport, imageGuideText: imageGuideText ?? platformExport.imageGuideText }} feedback={copyFeedback} />
           </>}
         </section>
 
