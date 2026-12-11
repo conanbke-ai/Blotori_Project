@@ -32,18 +32,29 @@ try {
         Object.defineProperty(window, 'ClipboardItem', { configurable:true, value:QAClipboardItem });
         Object.defineProperty(navigator,'clipboard',{configurable:true,value:{
           write:async(items)=>{
+            if (window.__clipboardQAFail) throw new Error('synthetic rich failure');
+            if (window.__clipboardQAHold) {
+              window.__clipboardQAHold = false;
+              await new Promise((_, reject) => {
+                window.__clipboardQARelease = () => reject(new Error('synthetic late rich failure'));
+              });
+            }
             const item=items[0];
             const html=await (await item.getType('text/html')).text();
             const plain=await (await item.getType('text/plain')).text();
             window.__clipboardQA.push({html,plain,types:item.types});
           },
-          writeText:async(plain)=>window.__clipboardQA.push({plain,types:['text/plain']})
+          writeText:async(plain)=>{
+            if (window.__clipboardQAFail) throw new Error('synthetic plain failure');
+            window.__clipboardQA.push({plain,types:['text/plain']});
+          }
         }});
       });
       let apiCalls=0;
       await ctx.route('**/api/generate', route=>{
         apiCalls++;
-        return route.fulfill({status:200,contentType:'application/json',body:JSON.stringify({draft,mode:'mock',requestId:'clipboard-qa'})});
+        const nextDraft = apiCalls === 1 ? draft : { ...draft, title: apiCalls === 2 ? '새 합성 원고' : '세 번째 합성 원고', images: [] };
+        return route.fulfill({status:200,contentType:'application/json',body:JSON.stringify({draft:nextDraft,mode:'mock',requestId:'clipboard-qa'})});
       });
       await ctx.route('**/api/health**',route=>route.fulfill({status:200,contentType:'application/json',body:JSON.stringify({ok:true,keyDetected:true,verified:false,message:'QA'})}));
       const page=await ctx.newPage();
@@ -100,8 +111,59 @@ try {
       const guideText = await guide.textContent();
       assert.match(guideText, /내부 슬롯: orphan-present[\s\S]*?복사 HTML: 본문 끝에 포함/);
       assert.match(guideText, /내부 슬롯: orphan-missing[\s\S]*?복사 HTML: 원본 없음 · HTML 미포함/);
-      assert.equal(apiCalls,1);
-      results.push({origin:name,status:'PASS',images:2,orphanGuide:true,rich:true,paidApiCalls:0});
+
+      const feedback = page.locator('[data-copy-result]');
+      const richButton = page.locator('[data-copy-platform]');
+      const tags = page.locator('[data-copy-tags]');
+      const platform = page.locator('.settingsRail select').filter({has:page.locator('option[value="naver"]')}).first();
+      await tags.click();
+      await tags.getByText('태그 복사됨 ✓', { exact: true }).waitFor();
+      await platform.selectOption('wordpress');
+      assert.equal(await feedback.textContent(), '', 'Platform change must clear old feedback');
+      assert.doesNotMatch(await tags.textContent(), /복사됨/);
+      assert.doesNotMatch(await guide.textContent(), /최근 서식 포함 복사 결과/);
+
+      await tags.click();
+      await tags.getByText('태그 복사됨 ✓', { exact: true }).waitFor();
+      await page.evaluate(() => { window.__clipboardQAHold = true; });
+      await richButton.click();
+      await page.waitForFunction(() => typeof window.__clipboardQARelease === 'function');
+      await page.locator('.settingsRail .generatePrimary').click();
+      await page.locator('.blogPaper .previewTitle').getByText('새 합성 원고', { exact: true }).waitFor();
+      assert.equal(await feedback.textContent(), '', 'Draft change must clear old feedback');
+      assert.doesNotMatch(await tags.textContent(), /복사됨/);
+      assert.doesNotMatch(await guide.textContent(), /최근 서식 포함 복사 결과/);
+
+      await richButton.click();
+      await richButton.getByText('서식·이미지 복사됨 ✓', { exact: true }).waitFor();
+      const freshFeedback = await feedback.textContent();
+      const freshGuide = await guide.textContent();
+      assert.match(freshFeedback, /서식을 포함해 복사했어요/);
+      assert.match(freshGuide, /최근 서식 포함 복사 결과/);
+      const clipboardCount = await page.evaluate(() => window.__clipboardQA.length);
+      await page.evaluate(() => window.__clipboardQARelease());
+      await page.waitForFunction((count) => window.__clipboardQA.length === count + 1, clipboardCount);
+      const lateCopy = await page.evaluate(() => window.__clipboardQA.at(-1));
+      assert.deepEqual(lateCopy.types, ['text/plain'], 'The older request must actually finish as a plain fallback');
+      assert.equal(await feedback.textContent(), freshFeedback);
+      assert.equal(await guide.textContent(), freshGuide);
+      assert.match(await richButton.textContent(), /복사됨/);
+
+      await page.evaluate(() => { window.__clipboardQAFail = true; });
+      await richButton.click();
+      await feedback.getByText(/복사하지 못했어요/).waitFor();
+      assert.doesNotMatch(await guide.textContent(), /최근 서식 포함 복사 결과/);
+      assert.doesNotMatch(await richButton.textContent(), /복사됨/);
+      await page.evaluate(() => { window.__clipboardQAFail = false; });
+      await richButton.click();
+      await richButton.getByText('서식·이미지 복사됨 ✓', { exact: true }).waitFor();
+      await page.locator('.settingsRail .generatePrimary').click();
+      await page.locator('.blogPaper .previewTitle').getByText('세 번째 합성 원고', { exact: true }).waitFor();
+      assert.equal(await feedback.textContent(), '', 'A fresh draft must clear the last successful copy');
+      assert.doesNotMatch(await guide.textContent(), /최근 서식 포함 복사 결과/);
+      assert.doesNotMatch(await richButton.textContent(), /복사됨/);
+      assert.equal(apiCalls,3);
+      results.push({origin:name,status:'PASS',images:2,orphanGuide:true,copyScope:true,lateFallback:true,latestFailure:true,paidApiCalls:0});
     } catch(e) {results.push({origin:name,status:'FAIL',reason:String(e).slice(0,600)});}
     finally {await ctx.close();}
   }

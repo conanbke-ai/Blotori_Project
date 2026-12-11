@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { composeGenerationRequest } from "../lib/application/compose-generation-request";
 import { auditDraftBeforePublish } from "../lib/application/audit-draft-before-publish";
 import { buildPlatformExport, canExportDraft } from "../lib/application/platform-exporter";
@@ -146,6 +146,7 @@ export default function Home() {
   const generationInFlight = useRef(false);
   const workspaceRef = useRef<HTMLDivElement>(null);
   const copyMoreToggleRef = useRef<HTMLButtonElement>(null);
+  const copyRequest = useRef(0);
   const { compact, single } = useWorkspaceLayout(workspaceRef, settingsOpen);
   const [reviewOpen, setReviewOpen] = useState(false);
   const editModeButtonRef = useRef<HTMLButtonElement>(null);
@@ -172,6 +173,13 @@ export default function Home() {
   const inputAdmissionWarning = draft?.warnings.find((warning) => warning.startsWith(CONTENT_LAYOUT_PLAN_INPUT_WARNING_PREFIX)) ?? "";
   useEffect(() => { setSectionOrderSession(null); setSectionOrderAnnouncement(""); }, [draftId]);
   useEffect(() => { setCopyToolsOpen(false); }, [draftId, form.platformId]);
+  useLayoutEffect(() => {
+    setCopied("");
+    setCopyFeedback("");
+    setCopiedImageGuide(null);
+    // Invalidate pending callbacks before the next draft/platform can be painted.
+    return () => { copyRequest.current += 1; };
+  }, [draft, form.platformId]);
   useEffect(() => { if (!compact) setReviewOpen(false); }, [compact]);
 
   function locateImage(id: string) {
@@ -312,16 +320,31 @@ export default function Home() {
     }
   }
 
+  function beginCopy() {
+    copyRequest.current += 1;
+    setCopied("");
+    setCopyFeedback("");
+    return copyRequest.current;
+  }
+
+  function showCopied(key: string, request: number) {
+    setCopied(key);
+    if (key) window.setTimeout(() => {
+      if (copyRequest.current === request) setCopied("");
+    }, 1200);
+  }
+
   async function copyText(text: string, key: string) {
+    const request = beginCopy();
     const result = await copyPlatformContent({ plainText: text }, "plain");
-    if (result.status === "copied") {
-      setCopied(key); window.setTimeout(() => setCopied(""), 1200);
-    } else setCopied("");
+    if (copyRequest.current !== request) return;
+    showCopied(result.status === "copied" ? key : "", request);
     setCopyFeedback(copyResultMessage(result));
   }
 
   async function copyPlatformDraft(mode: "rich" | "plain") {
     if (!platformExport) return;
+    const request = beginCopy();
     const platformId = form.platformId;
     const preparedGuide: { text?: string } = {};
     const prepareRich = mode === "rich" && draft && platformId
@@ -338,15 +361,15 @@ export default function Home() {
       }
       : undefined;
     const result = await copyPlatformContent(platformExport, mode, undefined, prepareRich);
+    if (copyRequest.current !== request) return;
     setCopiedImageGuide(result.status === "copied" && result.format === "rich" && draft && platformId && preparedGuide.text
       ? { draft, platformId, text: preparedGuide.text } : null);
     setCopyFeedback(copyResultMessage(result, platformId || undefined));
     if (result.status === "copied") {
       const completeRich = result.format === "rich" && (!result.images || result.images.omitted.length === 0);
       const key = result.format === "plain" ? "platform-plain" : completeRich ? "platform-rich" : "";
-      setCopied(key);
-      if (key) window.setTimeout(() => setCopied(""), 1200);
-    } else setCopied("");
+      showCopied(key, request);
+    } else showCopied("", request);
   }
 
   async function copyTags() {
@@ -360,11 +383,17 @@ export default function Home() {
   }
 
   async function copyFromMoreActions(action: () => Promise<void>) {
+    const pending = action();
+    const request = copyRequest.current;
     try {
-      await action();
+      await pending;
     } finally {
-      setCopyToolsOpen(false);
-      requestAnimationFrame(() => copyMoreToggleRef.current?.focus());
+      if (copyRequest.current === request) {
+        setCopyToolsOpen(false);
+        requestAnimationFrame(() => {
+          if (copyRequest.current === request) copyMoreToggleRef.current?.focus();
+        });
+      }
     }
   }
 
