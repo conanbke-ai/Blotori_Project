@@ -31,8 +31,14 @@ try {
       { id: "a", heading: "B", priority: 2, paragraphRange: [1, 2] },
     ], naverLoss: [], missingFacts: [] },
   ];
-  assert.deepEqual(readLayoutPlanStatus(fixtures[0]), { kind: "legacy" });
-  assert.deepEqual(readLayoutPlanStatus(fixtures[1]), { kind: "legacy" });
+  for (const fixture of fixtures.slice(0, 2)) {
+    const draft = { contentLayoutPlan: fixture, intro: ["원본 문단"], images: [{ id: "original-image" }] };
+    const before = JSON.stringify(draft);
+    assert.deepEqual(readLayoutPlanStatus(fixture), { kind: "legacy" });
+    assert.equal(renderToStaticMarkup(LayoutPlanStatus({ draft })), "");
+    assert.equal(safeDraftForLayoutPlanDisplay(draft), draft);
+    assert.equal(JSON.stringify(draft), before, "legacy inspection must not mutate the draft");
+  }
   for (const fixture of fixtures.slice(2)) {
     const before = JSON.stringify(fixture);
     assert.deepEqual(readLayoutPlanStatus(fixture), { kind: "invalid" });

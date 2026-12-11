@@ -10,6 +10,5 @@
 .layoutPlanStatus li strong{min-width:0;font-size:12px;overflow-wrap:anywhere}
 .layoutPlanStatus li small{color:var(--muted);font-size:10px;white-space:nowrap}
 .layoutPlanStatus .layoutPlanStatus__loss{padding-top:10px;border-top:1px solid var(--line)}
-.layoutPlanStatus--legacy{border-color:var(--warm);background:var(--warm-soft, var(--panel))}
 .layoutPlanStatus--invalid{border-color:var(--danger, #b34747);background:var(--warm-soft, var(--panel))}
 @media(max-width:520px){.layoutPlanStatus summary{align-items:flex-start;flex-direction:column}.layoutPlanStatus li{grid-template-columns:24px minmax(0,1fr)}.layoutPlanStatus li small{grid-column:2;white-space:normal}}

@@ -227,18 +227,57 @@ async function runMismatch(originName, origin, mismatch, viewport, reducedMotion
 async function runLegacyRestore(originName, origin) {
   const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, serviceWorkers: "block" });
   let generateCalls = 0;
+  const legacyDraft = syntheticDraft(`legacy-${originName}`);
+  legacyDraft.images = [{
+    id: "legacy-image", role: "CONTEXT", label: "구형 원고 이미지", placement: "첫 섹션 뒤",
+    afterSectionId: "synthetic-a", ratio: "1:1", size: "1x1", prompt: "Synthetic QA only",
+    display: { widthPercent: 50, align: "right" },
+  }];
+  const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/2ZkAAAAASUVORK5CYII=", "base64");
+  await context.addInitScript(() => {
+    window.__legacyClipboard = [];
+    class TestClipboardItem {
+      constructor(data) { this.data = data; }
+    }
+    Object.defineProperty(window, "ClipboardItem", { configurable: true, value: TestClipboardItem });
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: {
+      write: async ([item]) => {
+        const html = await (await item.data["text/html"]).text();
+        const plain = await (await item.data["text/plain"]).text();
+        window.__legacyClipboard.push({ html, plain });
+      },
+    } });
+  });
   await context.route("**/api/generate", (route) => {
     generateCalls += 1;
     return route.fulfill({ status: 200, contentType: "application/json",
-      body: JSON.stringify({ draft: syntheticDraft(`legacy-${originName}`), mode: "mock", requestId: "synthetic-legacy" }) });
+      body: JSON.stringify({ draft: legacyDraft, mode: "mock", requestId: "synthetic-legacy" }) });
   });
   try {
     const { page, errors } = await openComposer(context, origin);
     await prepareBasicGeneration(page, `기존 저장 원고 ${originName}`);
     await generateAndRead(page);
+    const image = page.locator('img[data-draft-image="legacy-image"]');
+    const file = page.locator(".draftImageInput").first();
+    await file.waitFor({ timeout: 12000 });
+    await file.setInputFiles({ name: "legacy-qa-pixel.png", mimeType: "image/png", buffer: png });
+    await image.waitFor();
     await page.locator('.draftStorageStatus[data-state="saved"]').waitFor({ timeout: 12000 });
     const before = await readStoredDraft(page);
+    assert.ok(before && before.contentLayoutPlan == null);
+    assert.equal(before.images[0].afterSectionId, "synthetic-a");
+    const copy = async () => {
+      await page.locator("[data-copy-platform]").click();
+      await page.waitForFunction(() => window.__legacyClipboard.length === 1);
+      return page.evaluate(() => window.__legacyClipboard[0]);
+    };
     await page.locator('.successToast[data-state="complete"] button').click();
+    const copiedBefore = await copy();
+    const firstSection = copiedBefore.html.indexOf("첫 번째 합성 섹션");
+    const imageAt = copiedBefore.html.indexOf("data:image/png;base64,");
+    const secondSection = copiedBefore.html.indexOf("두 번째 합성 섹션");
+    assert.ok(firstSection >= 0 && firstSection < imageAt && imageAt < secondSection);
+    assert.ok(copiedBefore.html.includes(png.toString("base64")));
     await page.reload({ waitUntil: "domcontentloaded" });
     await page.locator('.draftStorageStatus[data-state="ready"], .draftStorageStatus[data-state="saved"]').first().waitFor({ timeout: 12000 });
     assert.equal(generateCalls, 1, "reload of a legacy draft must not regenerate");
@@ -248,8 +287,12 @@ async function runLegacyRestore(originName, origin) {
       await page.locator(".reviewLauncher:visible, .mobileReviewLauncher:visible").first().click();
     }
     await qaTab.click();
-    await page.locator(".layoutPlanStatus--legacy").waitFor();
+    await page.getByRole("tabpanel", { name: "검수" }).waitFor();
+    await image.waitFor();
+    assert.equal(await page.locator(".layoutPlanStatus").count(), 0);
+    assert.equal(await page.getByText("편집 계획 없음", { exact: true }).count(), 0);
     assert.deepEqual(await readStoredDraft(page), before);
+    assert.deepEqual(await copy(), copiedBefore, "restore must not change copy content or image placement");
     assert.deepEqual(errors, []);
     results.push({ origin: originName, case: "legacy-restore", status: "PASS", generateCalls });
   } finally {
