@@ -63,10 +63,8 @@ export function safeDraftForLayoutPlanDisplay(draft: BlogDraft | null): BlogDraf
 
 export default function LayoutPlanStatus({ draft }: { draft: BlogDraft }) {
   const plan = readLayoutPlanStatus(draft.contentLayoutPlan);
-  if (plan.kind === "legacy") return <section className="layoutPlanStatus layoutPlanStatus--legacy" aria-label="편집 계획 상태">
-    <span>편집 계획 없음</span><strong>현재 원고와 이미지 배치를 자동으로 재배열하지 않습니다.</strong>
-    <p>이 원고에는 편집 계획이 저장되어 있지 않습니다. 편집 계획을 생성하는 기능은 아직 제공되지 않습니다.</p>
-  </section>;
+  // A missing plan is normal for saved drafts created before plans were available.
+  if (plan.kind === "legacy") return null;
   if (plan.kind === "invalid") return <section className="layoutPlanStatus layoutPlanStatus--invalid" aria-label="편집 계획 상태" role="status">
     <span>편집 계획 확인 필요</span><strong>저장된 원고는 바꾸지 않고 안전하게 표시합니다.</strong>
     <p>이 원고의 편집 계획이 불완전해 세부 순서를 표시할 수 없습니다. 원고와 이미지 배치는 자동 변경하지 않습니다.</p>
