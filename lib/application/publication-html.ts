@@ -1,5 +1,6 @@
 import type { BlogDraft, BlogSection, ImagePlan, PlatformId, TextAlign, TextEmphasis } from "../domain/types";
 import type { PublicationBodyPart } from "../domain/publication-body";
+import { matchPublicationEmphasis } from "./publication-emphasis";
 
 export type EmbeddedImageMime = "image/png" | "image/jpeg" | "image/webp";
 export interface EmbeddedImage {
@@ -16,21 +17,16 @@ function alignStyle(align?: TextAlign) { return align === "center" ? "text-align
 
 /** Match against source text, never against already generated HTML or attributes. */
 function applyHtmlEmphasis(text: string, emphasis: TextEmphasis[] = []) {
-  const valid = emphasis.filter((item) => item.phrase && ["bold", "accent", "highlight"].includes(item.kind));
   let cursor = 0;
   let html = "";
-  while (cursor < text.length) {
-    const match = valid.map((item) => ({ item, start: text.indexOf(item.phrase, cursor) }))
-      .filter(({ start }) => start >= 0)
-      .sort((a, b) => a.start - b.start || b.item.phrase.length - a.item.phrase.length)[0];
-    if (!match) return html + escapeHtml(text.slice(cursor));
+  for (const match of matchPublicationEmphasis(text, emphasis)) {
     html += escapeHtml(text.slice(cursor, match.start));
     const style = match.item.kind === "accent" ? "font-weight:700;color:#2D8FA0;"
       : match.item.kind === "highlight" ? "background-color:#FFF0A8;font-weight:700;" : "font-weight:700;";
     html += `<span style="${style}">${escapeHtml(match.item.phrase)}</span>`;
     cursor = match.start + match.item.phrase.length;
   }
-  return html;
+  return html + escapeHtml(text.slice(cursor));
 }
 
 const paragraphStyle = "font-size:16px;line-height:1.9;color:#3d4653;margin:0 0 18px;";
