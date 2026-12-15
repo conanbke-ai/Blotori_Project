@@ -18,22 +18,25 @@ jobs:
       OPENAI_MODEL: "gpt-5.6-luna"
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: Setup Node
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v5
         with:
           node-version: 22
           cache: npm
           cache-dependency-path: package.json
 
       - name: Install dependencies
+        id: install_deps
         run: npm install --no-audit --no-fund
 
       - name: TypeScript check
+        id: typecheck
         run: npm run lint
 
       - name: Content design targeted TypeScript check
+        id: content_typecheck
         run: npx --no-install tsc -p tsconfig.content-design-check.json
 
       - name: Draft section order QA
@@ -46,6 +49,7 @@ jobs:
         run: node scripts/validate-content-layout-plan-generation.mjs
 
       - name: Provider boundary and SDK transport QA
+        id: provider_qa
         run: |
           node --experimental-transform-types scripts/validate-generation-provider-boundary.mjs
           node scripts/qa/sdk-transport.test.mjs
@@ -75,7 +79,46 @@ jobs:
         run: node scripts/validate-food-preview-decoration.mjs
 
       - name: Platform export QA
+        id: platform_qa
         run: npm run qa:platform
 
       - name: Next.js production build
+        id: build
         run: npm run build
+
+      - name: 주요 검사 결과 요약
+        if: ${{ always() }}
+        continue-on-error: true
+        shell: bash
+        env:
+          INSTALL_DEPS_OUTCOME: ${{ steps.install_deps.outcome }}
+          TYPECHECK_OUTCOME: ${{ steps.typecheck.outcome }}
+          CONTENT_TYPECHECK_OUTCOME: ${{ steps.content_typecheck.outcome }}
+          PROVIDER_QA_OUTCOME: ${{ steps.provider_qa.outcome }}
+          PLATFORM_QA_OUTCOME: ${{ steps.platform_qa.outcome }}
+          BUILD_OUTCOME: ${{ steps.build.outcome }}
+        run: |
+          result_label() {
+            case "$1" in
+              success) printf '%s' '통과' ;;
+              failure) printf '%s' '실패' ;;
+              skipped) printf '%s' '건너뜀' ;;
+              cancelled) printf '%s' '취소' ;;
+              *) printf '%s' '미실행' ;;
+            esac
+          }
+          row() {
+            printf '| %s | %s |\n' "$1" "$(result_label "$2")"
+          }
+          {
+            printf '%s\n\n' '## Blotori 검증 요약'
+            printf '%s\n' '| 주요 단계 | 결과 |' '| --- | --- |'
+            row '의존성 설치' "$INSTALL_DEPS_OUTCOME"
+            row 'TypeScript' "$TYPECHECK_OUTCOME"
+            row '콘텐츠 설계 TypeScript' "$CONTENT_TYPECHECK_OUTCOME"
+            row 'Provider 경계·SDK 전송 QA' "$PROVIDER_QA_OUTCOME"
+            row '플랫폼 내보내기 QA' "$PLATFORM_QA_OUTCOME"
+            row 'Next.js 빌드' "$BUILD_OUTCOME"
+            printf '\n자세한 로그는 [실행 페이지](%s/%s/actions/runs/%s)에서 **%s** 작업을 선택하세요.\n' \
+              "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID" "$GITHUB_JOB"
+          } >> "$GITHUB_STEP_SUMMARY"
