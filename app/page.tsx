@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { composeGenerationRequest } from "../lib/application/compose-generation-request";
 import { auditDraftBeforePublish } from "../lib/application/audit-draft-before-publish";
 import { buildPlatformExport, canExportDraft } from "../lib/application/platform-exporter";
@@ -125,6 +125,8 @@ export default function Home() {
   const [mode, setMode] = useState<"mock" | "api" | null>(null);
   const [copied, setCopied] = useState("");
   const [copyFeedback, setCopyFeedback] = useState("");
+  const [copyPending, setCopyPending] = useState(false);
+  const [copiedImageGuide, setCopiedImageGuide] = useState<{ draft: BlogDraft; platformId: PlatformId; text: string } | null>(null);
   const [copyToolsOpen, setCopyToolsOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(true);
   const [guideOpen, setGuideOpen] = useState(true);
@@ -145,6 +147,8 @@ export default function Home() {
   const generationInFlight = useRef(false);
   const workspaceRef = useRef<HTMLDivElement>(null);
   const copyMoreToggleRef = useRef<HTMLButtonElement>(null);
+  const copyRequest = useRef(0);
+  const copyInFlight = useRef(false);
   const { compact, single } = useWorkspaceLayout(workspaceRef, settingsOpen);
   const [reviewOpen, setReviewOpen] = useState(false);
   const editModeButtonRef = useRef<HTMLButtonElement>(null);
@@ -171,6 +175,13 @@ export default function Home() {
   const inputAdmissionWarning = draft?.warnings.find((warning) => warning.startsWith(CONTENT_LAYOUT_PLAN_INPUT_WARNING_PREFIX)) ?? "";
   useEffect(() => { setSectionOrderSession(null); setSectionOrderAnnouncement(""); }, [draftId]);
   useEffect(() => { setCopyToolsOpen(false); }, [draftId, form.platformId]);
+  useLayoutEffect(() => {
+    setCopied("");
+    setCopyFeedback("");
+    setCopiedImageGuide(null);
+    // Invalidate pending callbacks before the next draft/platform can be painted.
+    return () => { copyRequest.current += 1; };
+  }, [draft, form.platformId]);
   useEffect(() => { if (!compact) setReviewOpen(false); }, [compact]);
 
   function locateImage(id: string) {
@@ -227,6 +238,8 @@ export default function Home() {
   const platformExport = useMemo(() => draft && form.platformId && canExportDraft(draft)
     ? buildPlatformExport(draft, form.platformId)
     : null, [draft, form.platformId]);
+  const imageGuideText = copiedImageGuide?.draft === draft && copiedImageGuide.platformId === form.platformId
+    ? `최근 서식 포함 복사 결과\n\n${copiedImageGuide.text}` : platformExport?.imageGuideText;
 
   const hasTopic = Boolean(form.presetId || form.freeTopic?.trim());
   const canGenerate = storageReady && Boolean(form.platformId) && (form.platformId !== "other" || Boolean(form.otherPlatform?.trim())) && hasTopic;
@@ -309,35 +322,76 @@ export default function Home() {
     }
   }
 
+  function beginCopy() {
+    if (copyInFlight.current) return null;
+    copyInFlight.current = true;
+    setCopyPending(true);
+    copyRequest.current += 1;
+    setCopied("");
+    setCopyFeedback("");
+    return copyRequest.current;
+  }
+
+  function finishCopy() {
+    copyInFlight.current = false;
+    setCopyPending(false);
+  }
+
+  function showCopied(key: string, request: number) {
+    setCopied(key);
+    if (key) window.setTimeout(() => {
+      if (copyRequest.current === request) setCopied("");
+    }, 1200);
+  }
+
   async function copyText(text: string, key: string) {
-    const result = await copyPlatformContent({ plainText: text }, "plain");
-    if (result.status === "copied") {
-      setCopied(key); window.setTimeout(() => setCopied(""), 1200);
-    } else setCopied("");
-    setCopyFeedback(copyResultMessage(result));
+    const request = beginCopy();
+    if (request === null) return;
+    try {
+      const result = await copyPlatformContent({ plainText: text }, "plain");
+      if (copyRequest.current !== request) return;
+      showCopied(result.status === "copied" ? key : "", request);
+      setCopyFeedback(copyResultMessage(result));
+    } finally {
+      finishCopy();
+    }
   }
 
   async function copyPlatformDraft(mode: "rich" | "plain") {
     if (!platformExport) return;
-    const platformId = form.platformId;
-    const prepareRich = mode === "rich" && draft && platformId
-      ? async () => {
-        if (!draftId) throw new Error("Draft image storage is not ready");
-        const assets = await loadDraftImages(draftId);
-        const prepared = await prepareClipboardImages(draft.images, assets);
-        const exported = buildPlatformExport(draft, platformId, prepared.embeddedImages);
-        if (!exported.html) throw new Error("Rich export unavailable");
-        return { html: exported.html, images: prepared.report };
-      }
-      : undefined;
-    const result = await copyPlatformContent(platformExport, mode, undefined, prepareRich);
-    setCopyFeedback(copyResultMessage(result, platformId || undefined));
-    if (result.status === "copied") {
-      const completeRich = result.format === "rich" && (!result.images || result.images.omitted.length === 0);
-      const key = result.format === "plain" ? "platform-plain" : completeRich ? "platform-rich" : "";
-      setCopied(key);
-      if (key) window.setTimeout(() => setCopied(""), 1200);
-    } else setCopied("");
+    const request = beginCopy();
+    if (request === null) return;
+    try {
+      const platformId = form.platformId;
+      const preparedGuide: { text?: string } = {};
+      const prepareRich = mode === "rich" && draft && platformId
+        ? async () => {
+          if (!draftId) throw new Error("Draft image storage is not ready");
+          const assets = await loadDraftImages(draftId);
+          const prepared = await prepareClipboardImages(draft.images, assets);
+          const missingImageIds = prepared.report.omitted
+            .filter(({ reason }) => reason === "not-uploaded").map(({ imageId }) => imageId);
+          const exported = buildPlatformExport(draft, platformId, prepared.embeddedImages, missingImageIds);
+          if (!exported.html) throw new Error("Rich export unavailable");
+          preparedGuide.text = exported.imageGuideText;
+          return { html: exported.html, images: prepared.report };
+        }
+        : undefined;
+      const result = await copyPlatformContent(
+        platformExport, mode, undefined, prepareRich, () => copyRequest.current === request,
+      );
+      if (copyRequest.current !== request) return;
+      setCopiedImageGuide(result.status === "copied" && result.format === "rich" && draft && platformId && preparedGuide.text
+        ? { draft, platformId, text: preparedGuide.text } : null);
+      setCopyFeedback(copyResultMessage(result, platformId || undefined));
+      if (result.status === "copied") {
+        const completeRich = result.format === "rich" && (!result.images || result.images.omitted.length === 0);
+        const key = result.format === "plain" ? "platform-plain" : completeRich ? "platform-rich" : "";
+        showCopied(key, request);
+      } else showCopied("", request);
+    } finally {
+      finishCopy();
+    }
   }
 
   async function copyTags() {
@@ -346,16 +400,24 @@ export default function Home() {
   }
 
   async function copyImageGuide() {
-    if (!platformExport) return;
-    await copyText(platformExport.imageGuideText, "image-guide");
+    if (!imageGuideText) return;
+    await copyText(imageGuideText, "image-guide");
   }
 
   async function copyFromMoreActions(action: () => Promise<void>) {
+    // Keep disabled menu actions focusable, but reject them before clipboard work.
+    if (copyInFlight.current) return;
+    const pending = action();
+    const request = copyRequest.current;
     try {
-      await action();
+      await pending;
     } finally {
-      setCopyToolsOpen(false);
-      requestAnimationFrame(() => copyMoreToggleRef.current?.focus());
+      if (copyRequest.current === request) {
+        setCopyToolsOpen(false);
+        requestAnimationFrame(() => {
+          if (copyRequest.current === request) copyMoreToggleRef.current?.focus();
+        });
+      }
     }
   }
 
@@ -553,11 +615,11 @@ export default function Home() {
                 {draft.titleCandidates?.length ? <div className="titleCandidatePanel"><div><strong>추천 제목</strong>{draft.titlePurpose && <span>{draft.titlePurpose}</span>}</div><div className="titleCandidateList">{draft.titleCandidates.slice(0,3).map((candidate, index) => <button key={`${candidate}-${index}`} className={candidate === draft.title ? "selected" : ""} onClick={() => updateDraft("title", candidate)}><b>{index + 1}</b><span>{candidate}</span><em>{candidate === draft.title ? "적용됨" : "적용"}</em></button>)}</div></div> : null}
                 {editMode ? <input className="titleEdit" value={draft.title} onChange={(e) => updateDraft("title", e.target.value)} /> : <h1 className={`previewTitle align-${draft.presentation?.titleAlign ?? "left"}`}>{draft.title}</h1>}
                 {editMode ? <textarea className="summaryEdit" value={draft.summary} onChange={(e) => updateDraft("summary", e.target.value)} rows={3} /> : <p className="summary">{draft.summary}</p>}
-                {(imageMap.get(null) ?? []).map((image) => <ImageSlot key={image.id} draftId={draftId} sections={draft.sections} image={image} editMode={editMode} updateImage={updateImage} copyText={copyText} copied={copied} />)}
+                {(imageMap.get(null) ?? []).map((image) => <ImageSlot key={image.id} draftId={draftId} sections={draft.sections} image={image} editMode={editMode} updateImage={updateImage} copyText={copyText} copied={copied} copyPending={copyPending} />)}
                 <div className={`introBlock align-${draft.presentation?.introAlign ?? "left"}`}>{draft.intro.map((p, i) => editMode ? <textarea key={i} className="paragraphEdit" value={p} onChange={(e) => updateArrayItem("intro", i, e.target.value)} rows={Math.max(3, Math.ceil(p.length/38))} /> : <p key={i}>{p}</p>)}</div>
-                {mainSections.map((section, index) => <SectionPreview key={section.id} section={section} editMode={editMode} updateSection={updateSection} updateParagraph={updateParagraph} canMoveUp={index > 0} canMoveDown={index < mainSections.length - 1} onMove={moveSection}>{(imageMap.get(section.id) ?? []).map((image) => <ImageSlot key={image.id} draftId={draftId} sections={draft.sections} image={image} editMode={editMode} updateImage={updateImage} copyText={copyText} copied={copied} />)}</SectionPreview>)}
+                {mainSections.map((section, index) => <SectionPreview key={section.id} section={section} editMode={editMode} updateSection={updateSection} updateParagraph={updateParagraph} canMoveUp={index > 0} canMoveDown={index < mainSections.length - 1} onMove={moveSection}>{(imageMap.get(section.id) ?? []).map((image) => <ImageSlot key={image.id} draftId={draftId} sections={draft.sections} image={image} editMode={editMode} updateImage={updateImage} copyText={copyText} copied={copied} copyPending={copyPending} />)}</SectionPreview>)}
                 <div className="closingBlock">{draft.closing.map((p, i) => editMode ? <textarea key={i} className="paragraphEdit" value={p} onChange={(e) => updateArrayItem("closing", i, e.target.value)} rows={Math.max(3, Math.ceil(p.length/38))} /> : <p key={i}>{p}</p>)}</div>
-                {draft.sections.filter((section) => section.presentation?.visualStyle === "glossary").map((section) => <SectionPreview key={section.id} section={section} editMode={editMode} updateSection={updateSection} updateParagraph={updateParagraph}>{(imageMap.get(section.id) ?? []).map((image) => <ImageSlot key={image.id} draftId={draftId} sections={draft.sections} image={image} editMode={editMode} updateImage={updateImage} copyText={copyText} copied={copied} />)}</SectionPreview>)}
+                {draft.sections.filter((section) => section.presentation?.visualStyle === "glossary").map((section) => <SectionPreview key={section.id} section={section} editMode={editMode} updateSection={updateSection} updateParagraph={updateParagraph}>{(imageMap.get(section.id) ?? []).map((image) => <ImageSlot key={image.id} draftId={draftId} sections={draft.sections} image={image} editMode={editMode} updateImage={updateImage} copyText={copyText} copied={copied} copyPending={copyPending} />)}</SectionPreview>)}
                 <div className={`tags ${editMode ? "tagsEditing" : ""}`}>{draft.tags.map((tag, i) => editMode ? <input key={i} value={tag} onChange={(e) => updateArrayItem("tags", i, e.target.value)} aria-label={`태그 ${i+1}`} /> : <span key={`${tag}-${i}`}>#{tag.replace(/^#/, "")}</span>)}</div>
               </article>
             </div>
@@ -569,8 +631,8 @@ export default function Home() {
           {platformExport && sectionOrderSession?.draftId !== draftId && <>
             <div className="previewActionBar"><button className="ghost" onClick={() => scrollPreview("top")}>↑ TOP</button><div className="previewCopyActions">
               {platformExport.html
-                ? <button className="secondaryAction" data-copy-platform onClick={() => void copyPlatformDraft("rich")}>{copied === "platform-rich" ? "서식·이미지 복사됨 ✓" : "서식 포함 복사 (이미지)"}</button>
-                : <button className="secondaryAction" data-copy-plain onClick={() => void copyPlatformDraft("plain")}>{copied === "platform-plain" ? "텍스트 복사됨 ✓" : "텍스트만 복사"}</button>}
+                ? <button className="secondaryAction" data-copy-platform disabled={copyPending} onClick={() => void copyPlatformDraft("rich")}>{copied === "platform-rich" ? "서식·이미지 복사됨 ✓" : "서식 포함 복사 (이미지)"}</button>
+                : <button className="secondaryAction" data-copy-plain disabled={copyPending} onClick={() => void copyPlatformDraft("plain")}>{copied === "platform-plain" ? "텍스트 복사됨 ✓" : "텍스트만 복사"}</button>}
               <button
                 type="button"
                 className="ghost previewCopyMoreToggle"
@@ -580,12 +642,12 @@ export default function Home() {
                 onClick={() => setCopyToolsOpen((open) => !open)}
               >{copyToolsOpen ? "추가 복사 닫기" : "추가 복사"}</button>
               <div id="preview-copy-more-actions" className={`previewCopyMoreActions ${copyToolsOpen ? "isOpen" : ""}`}>
-                {platformExport.html && <button className="ghost" data-copy-plain onClick={() => void copyFromMoreActions(() => copyPlatformDraft("plain"))}>{copied === "platform-plain" ? "텍스트 복사됨 ✓" : "텍스트만 복사"}</button>}
-                <button className="ghost" data-copy-image-guide onClick={() => void copyFromMoreActions(copyImageGuide)}>{copied === "image-guide" ? "가이드 복사됨 ✓" : "이미지 가이드 복사"}</button>
-                <button className="ghost" data-copy-tags onClick={() => void copyFromMoreActions(copyTags)}>{copied === "tags" ? "태그 복사됨 ✓" : "태그 복사"}</button>
+                {platformExport.html && <button className="ghost" data-copy-plain aria-disabled={copyPending} onClick={() => void copyFromMoreActions(() => copyPlatformDraft("plain"))}>{copied === "platform-plain" ? "텍스트 복사됨 ✓" : "텍스트만 복사"}</button>}
+                <button className="ghost" data-copy-image-guide aria-disabled={copyPending} onClick={() => void copyFromMoreActions(copyImageGuide)}>{copied === "image-guide" ? "가이드 복사됨 ✓" : "이미지 가이드 복사"}</button>
+                <button className="ghost" data-copy-tags aria-disabled={copyPending} onClick={() => void copyFromMoreActions(copyTags)}>{copied === "tags" ? "태그 복사됨 ✓" : "태그 복사"}</button>
               </div>
             </div><button className="ghost" onClick={() => scrollPreview("bottom")}>↓ END</button></div>
-            <PlatformExportPreview exported={platformExport} feedback={copyFeedback} />
+            <PlatformExportPreview exported={{ ...platformExport, imageGuideText: imageGuideText ?? platformExport.imageGuideText }} feedback={copyFeedback} />
           </>}
         </section>
 
@@ -595,7 +657,7 @@ export default function Home() {
           </div>
         }>
           <div id="inspector-content" role="tabpanel" aria-labelledby={`inspector-tab-${inspectorTab}`} tabIndex={0}>
-          {!draft ? <div className="inspectorEmpty"><span className="inspectorEmptyIcon">✓</span><strong>게시 전 마지막 점검 공간이에요.</strong><p>글을 만들면 아래 항목이 자동으로 채워져요.</p><div className="inspectorEmptyGuide"><div><b>01</b><span><strong>이미지</strong><small>프롬프트와 삽입 위치</small></span></div><div><b>02</b><span><strong>근거자료</strong><small>참고한 자료와 용어</small></span></div><div><b>03</b><span><strong>표현 검수</strong><small>주의 표현과 게시 전 확인</small></span></div></div></div> : inspectorTab === "images" ? <div className="guideRailContent"><div className="guideTitle"><strong>이미지 제작 가이드</strong><span>{draft.images.length}개</span></div>{draft.images.map((image) => <PromptCard key={image.id} image={image} editMode={editMode} updateImage={updateImage} copyText={copyText} copied={copied} onLocate={locateImage} />)}</div> : <QualityInspector draft={draft} input={{ ...form, platformId: form.platformId || "naver" }} />}
+          {!draft ? <div className="inspectorEmpty"><span className="inspectorEmptyIcon">✓</span><strong>게시 전 마지막 점검 공간이에요.</strong><p>글을 만들면 아래 항목이 자동으로 채워져요.</p><div className="inspectorEmptyGuide"><div><b>01</b><span><strong>이미지</strong><small>프롬프트와 삽입 위치</small></span></div><div><b>02</b><span><strong>근거자료</strong><small>참고한 자료와 용어</small></span></div><div><b>03</b><span><strong>표현 검수</strong><small>주의 표현과 게시 전 확인</small></span></div></div></div> : inspectorTab === "images" ? <div className="guideRailContent"><div className="guideTitle"><strong>이미지 제작 가이드</strong><span>{draft.images.length}개</span></div>{draft.images.map((image) => <PromptCard key={image.id} image={image} editMode={editMode} updateImage={updateImage} copyText={copyText} copied={copied} copyPending={copyPending} onLocate={locateImage} />)}</div> : <QualityInspector draft={draft} input={{ ...form, platformId: form.platformId || "naver" }} />}
           </div>
         </ResponsiveInspector>
       </div>
@@ -652,10 +714,10 @@ function SectionPreview({ section, editMode, updateSection, updateParagraph, can
 
 function Field({ label, children }: { label: string; children: ReactNode }) { return <label className="field"><span>{label}</span>{children}</label>; }
 
-function ImageSlot({ draftId, sections, image, editMode, updateImage, copyText, copied }: { draftId: string | null; sections: BlogSection[]; image: ImagePlan; editMode: boolean; updateImage: (id: string, patchValue: Partial<ImagePlan>) => void; copyText: (text: string, key: string) => Promise<void>; copied: string }) {
-  return <div className="imageSlot" data-image-id={image.id} tabIndex={-1} aria-label={`${image.id} ${image.label} 삽입 위치`}><div className="slotBadge">{image.id}</div>{draftId && <DraftImageControl draftId={draftId} image={image} sections={sections} onChange={updateImage} />}<div className="slotInfo">{editMode ? <><input value={image.label} onChange={(e) => updateImage(image.id, { label: e.target.value })} /><input value={image.placement} onChange={(e) => updateImage(image.id, { placement: e.target.value })} /></> : <><div><strong>{image.label}</strong><span>{image.size}</span></div><p>{image.placement}</p></>}<button onClick={() => copyText(image.prompt, image.id)}>{copied === image.id ? "프롬프트 복사됨 ✓" : "이 이미지 프롬프트 복사"}</button></div></div>;
+function ImageSlot({ draftId, sections, image, editMode, updateImage, copyText, copied, copyPending }: { draftId: string | null; sections: BlogSection[]; image: ImagePlan; editMode: boolean; updateImage: (id: string, patchValue: Partial<ImagePlan>) => void; copyText: (text: string, key: string) => Promise<void>; copied: string; copyPending: boolean }) {
+  return <div className="imageSlot" data-image-id={image.id} tabIndex={-1} aria-label={`${image.id} ${image.label} 삽입 위치`}><div className="slotBadge">{image.id}</div>{draftId && <DraftImageControl draftId={draftId} image={image} sections={sections} onChange={updateImage} />}<div className="slotInfo">{editMode ? <><input value={image.label} onChange={(e) => updateImage(image.id, { label: e.target.value })} /><input value={image.placement} onChange={(e) => updateImage(image.id, { placement: e.target.value })} /></> : <><div><strong>{image.label}</strong><span>{image.size}</span></div><p>{image.placement}</p></>}<button disabled={copyPending} onClick={() => copyText(image.prompt, image.id)}>{copied === image.id ? "프롬프트 복사됨 ✓" : "이 이미지 프롬프트 복사"}</button></div></div>;
 }
 
-function PromptCard({ image, editMode, updateImage, copyText, copied, onLocate }: { onLocate: (id: string) => void; image: ImagePlan; editMode: boolean; updateImage: (id: string, patchValue: Partial<ImagePlan>) => void; copyText: (text: string, key: string) => Promise<void>; copied: string }) {
-  return <div className="promptCard"><div className="promptTop"><strong>{image.id}</strong><span>{image.ratio}</span></div>{editMode ? <><input className="promptEdit" value={image.label} onChange={(e) => updateImage(image.id, { label: e.target.value })} /><input className="promptEdit" value={image.placement} onChange={(e) => updateImage(image.id, { placement: e.target.value })} /><textarea className="promptTextarea" value={image.prompt} onChange={(e) => updateImage(image.id, { prompt: e.target.value })} rows={7} /></> : <><p className="promptLabel">{image.label}</p><div className="meta"><span>{image.size}</span><span>{image.placement}</span>{image.continuityMode === "series" && <span>동일 인물 연속 · {image.continuityGroup ?? "series"}</span>}</div><p className="promptText">{image.prompt}</p></>}<button className="copyButton" onClick={() => copyText(image.prompt, image.id)}>{copied === image.id ? "복사됨 ✓" : "프롬프트 복사"}</button><button className="ghost locateImageButton" onClick={() => onLocate(image.id)}>본문 위치 보기</button></div>;
+function PromptCard({ image, editMode, updateImage, copyText, copied, copyPending, onLocate }: { onLocate: (id: string) => void; image: ImagePlan; editMode: boolean; updateImage: (id: string, patchValue: Partial<ImagePlan>) => void; copyText: (text: string, key: string) => Promise<void>; copied: string; copyPending: boolean }) {
+  return <div className="promptCard"><div className="promptTop"><strong>{image.id}</strong><span>{image.ratio}</span></div>{editMode ? <><input className="promptEdit" value={image.label} onChange={(e) => updateImage(image.id, { label: e.target.value })} /><input className="promptEdit" value={image.placement} onChange={(e) => updateImage(image.id, { placement: e.target.value })} /><textarea className="promptTextarea" value={image.prompt} onChange={(e) => updateImage(image.id, { prompt: e.target.value })} rows={7} /></> : <><p className="promptLabel">{image.label}</p><div className="meta"><span>{image.size}</span><span>{image.placement}</span>{image.continuityMode === "series" && <span>동일 인물 연속 · {image.continuityGroup ?? "series"}</span>}</div><p className="promptText">{image.prompt}</p></>}<button className="copyButton" disabled={copyPending} onClick={() => copyText(image.prompt, image.id)}>{copied === image.id ? "복사됨 ✓" : "프롬프트 복사"}</button><button className="ghost locateImageButton" onClick={() => onLocate(image.id)}>본문 위치 보기</button></div>;
 }

@@ -73,11 +73,16 @@ function richImage(image: ImagePlan, embedded?: EmbeddedImage) {
 }
 export function buildRichHtml(parts: PublicationBodyPart[], draft: BlogDraft, platformId: PlatformId, naver: boolean, embeddedImages: readonly EmbeddedImage[]) {
   const embeddedById = new Map(embeddedImages.map((image) => [image.imageId, image]));
+  const includedImageIds = new Set<string>();
   const body = parts.map((part) => {
     if (part.kind === "section") return richSection(part.section, naver);
-    if (part.kind === "image") return richImage(part.image, embeddedById.get(part.image.id));
+    if (part.kind === "image") {
+      const html = richImage(part.image, embeddedById.get(part.image.id));
+      if (html) includedImageIds.add(part.image.id);
+      return html;
+    }
     return `<p style="${paragraphStyle}${alignStyle(part.align)}">${escapeHtml(part.text)}</p>`;
   }).filter(Boolean);
   if (platformId === "other") body.push(`<p style="${paragraphStyle}">${draft.tags.map((tag) => `#${escapeHtml(tag.replace(/^#/, ""))}`).join(" ")}</p>`);
-  return body.join("\n");
+  return { html: body.join("\n"), includedImageIds };
 }

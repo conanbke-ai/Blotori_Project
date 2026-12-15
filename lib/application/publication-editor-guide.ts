@@ -30,7 +30,11 @@ export function naverFormattingGuide(draft: BlogDraft, parts: readonly Publicati
   return lines.join("\n");
 }
 
-export function buildImageGuide(draft: BlogDraft) {
+export function buildImageGuide(
+  draft: BlogDraft,
+  includedImageIds?: ReadonlySet<string>,
+  missingImageIds: readonly string[] = [],
+) {
   const sectionNames = new Map(draft.sections.map((section) => [section.id, section.heading]));
   const lines = [
     "이미지 가이드 (게시용 본문과 별도)",
@@ -40,6 +44,7 @@ export function buildImageGuide(draft: BlogDraft) {
   ];
   if (!draft.images.length) return [...lines, "계획된 이미지 슬롯이 없습니다."].join("\n");
   for (const [index, image] of draft.images.entries()) {
+    const orphaned = image.afterSectionId !== null && !sectionNames.has(image.afterSectionId);
     const anchor = image.afterSectionId === null
       ? "도입 전(대표 이미지)"
       : sectionNames.get(image.afterSectionId) ? `‘${sectionNames.get(image.afterSectionId)}’ 섹션 뒤` : `삭제되거나 찾을 수 없는 섹션(${image.afterSectionId}) 뒤`;
@@ -48,6 +53,8 @@ export function buildImageGuide(draft: BlogDraft) {
       `${index + 1}. ${image.label} · ${image.role}`,
       `- 내부 슬롯: ${image.id}`,
       `- 배치: ${image.placement} / 앵커: ${anchor}`,
+      ...(orphaned ? [`- 복사 HTML: ${includedImageIds?.has(image.id) ? "본문 끝에 포함"
+        : missingImageIds.includes(image.id) ? "원본 없음 · HTML 미포함" : "현재 HTML 미포함"}`] : []),
       `- 권장 규격: ${image.size} / 비율 ${image.ratio}`,
       `- 표시: ${imageDisplayGuide(image)}`,
       `- 이미지 제작 프롬프트: ${image.prompt}`,
