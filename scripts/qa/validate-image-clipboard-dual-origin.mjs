@@ -63,7 +63,7 @@ try {
       await ctx.route('**/api/health**',route=>route.fulfill({status:200,contentType:'application/json',body:JSON.stringify({ok:true,keyDetected:true,verified:false,message:'QA'})}));
       const page=await ctx.newPage();
       assert.equal((await page.goto(url,{waitUntil:'domcontentloaded'}))?.status(),200);
-      await page.locator('.draftStorageStatus[data-state="ready"]').waitFor({timeout:15000});
+      await page.locator('.draftStorageStatus[data-state="ready"]').waitFor({ state: 'attached', timeout: 15000 });
       await page.locator('.settingsRail select').filter({has:page.locator('option[value="naver"]')}).first().selectOption('naver');
       await page.locator('.settingsRail textarea[placeholder*="주제"]').first().fill('이미지 복사 테스트');
       await page.locator('.settingsRail .generatePrimary').click();
@@ -119,16 +119,17 @@ try {
       const feedback = page.locator('[data-copy-result]');
       const richButton = page.locator('[data-copy-platform]');
       const tags = page.locator('[data-copy-tags]');
+      const more = page.locator('.previewCopyMoreToggle');
       const platform = page.locator('.settingsRail select').filter({has:page.locator('option[value="naver"]')}).first();
       await tags.click();
-      await tags.getByText('태그 복사됨 ✓', { exact: true }).waitFor();
+      await feedback.getByText(/텍스트만 복사했어요/).waitFor();
       await platform.selectOption('wordpress');
       assert.equal(await feedback.textContent(), '', 'Platform change must clear old feedback');
       assert.doesNotMatch(await tags.textContent(), /복사됨/);
       assert.doesNotMatch(await guide.textContent(), /최근 서식 포함 복사 결과/);
 
       await tags.click();
-      await tags.getByText('태그 복사됨 ✓', { exact: true }).waitFor();
+      await feedback.getByText(/텍스트만 복사했어요/).waitFor();
       await page.evaluate(() => { window.__clipboardQAHold = true; });
       await richButton.click();
       await page.waitForFunction(() => typeof window.__clipboardQARelease === 'function');
@@ -138,38 +139,41 @@ try {
       assert.doesNotMatch(await tags.textContent(), /복사됨/);
       assert.doesNotMatch(await guide.textContent(), /최근 서식 포함 복사 결과/);
 
+      const desktopViewport = page.viewportSize();
+      await page.setViewportSize({ width: 720, height: 900 });
+      const clipboardCount = await page.evaluate(() => window.__clipboardQA.length);
+      assert.ok(await richButton.isDisabled(), 'A pending rich copy must disable a fresh draft copy');
+      await more.click();
+      await tags.scrollIntoViewIfNeeded();
+      assert.equal(await tags.getAttribute('aria-disabled'), 'true');
+      const tagBounds = await tags.boundingBox();
+      assert.ok(tagBounds, 'The open More menu must show the unavailable tags button');
+      await page.mouse.click(tagBounds.x + tagBounds.width / 2, tagBounds.y + tagBounds.height / 2);
+      assert.equal(await more.getAttribute('aria-expanded'), 'true');
+      assert.ok(await tags.evaluate((button) => document.activeElement === button));
+      assert.equal(await page.evaluate(() => window.__clipboardQA.length), clipboardCount);
+
+      await page.evaluate(() => window.__clipboardQARelease());
+      await page.waitForFunction(() => document.querySelector('[data-copy-platform]:enabled') !== null);
+      assert.equal(await page.evaluate(() => window.__clipboardQA.length), clipboardCount,
+        'A stale failure must neither start its text fallback nor replay the blocked request');
+      assert.equal(await feedback.textContent(), '');
+      await page.setViewportSize(desktopViewport);
+
       await richButton.click();
       await richButton.getByText('서식·이미지 복사됨 ✓', { exact: true }).waitFor();
-      const freshFeedback = await feedback.textContent();
-      const freshGuide = await guide.textContent();
-      assert.match(freshFeedback, /서식을 포함해 복사했어요/);
-      assert.match(freshGuide, /최근 서식 포함 복사 결과/);
-      const beforeLateFailure = await page.evaluate(() => ({
-        count: window.__clipboardQA.length,
-        payload: window.__clipboardQA.at(-1),
-      }));
-      assert.deepEqual(beforeLateFailure.payload.types, ['text/html', 'text/plain']);
-      assert.ok(beforeLateFailure.payload.plain.includes(freshIntro));
-      assert.ok(beforeLateFailure.payload.html.includes(freshIntro));
-      const afterLateFailure = await page.evaluate(async () => {
-        window.__clipboardQARelease();
-        // The held write has already read the prepared blobs. Advance a task
-        // so its rejection and any resulting writeText microtasks settle.
-        await new Promise((resolve) => setTimeout(resolve, 0));
-        return { count: window.__clipboardQA.length, payload: window.__clipboardQA.at(-1) };
-      });
-      assert.deepEqual(afterLateFailure.payload, beforeLateFailure.payload,
-        'The older plain fallback must not overwrite the latest rich payload');
-      assert.equal(afterLateFailure.count, beforeLateFailure.count);
-      assert.equal(await feedback.textContent(), freshFeedback);
-      assert.equal(await guide.textContent(), freshGuide);
-      assert.match(await richButton.textContent(), /복사됨/);
+      const freshPayload = await page.evaluate(() => window.__clipboardQA.at(-1));
+      assert.deepEqual(freshPayload.types, ['text/html', 'text/plain']);
+      assert.ok(freshPayload.plain.includes(freshIntro));
+      assert.ok(freshPayload.html.includes(freshIntro));
+      assert.match(await feedback.textContent(), /서식을 포함해 복사했어요/);
+      assert.match(await guide.textContent(), /최근 서식 포함 복사 결과/);
 
       await page.evaluate(() => { window.__clipboardQARichFail = true; });
       await richButton.click();
       await feedback.getByText(/텍스트만 복사됐어요/).waitFor();
       const latestFallback = await page.evaluate(() => window.__clipboardQA.at(-1));
-      assert.deepEqual(latestFallback, { plain: beforeLateFailure.payload.plain, types: ['text/plain'] });
+      assert.deepEqual(latestFallback, { plain: freshPayload.plain, types: ['text/plain'] });
       await page.evaluate(() => {
         window.__clipboardQARichFail = false;
         window.__clipboardQAFail = true;
@@ -187,7 +191,7 @@ try {
       assert.doesNotMatch(await guide.textContent(), /최근 서식 포함 복사 결과/);
       assert.doesNotMatch(await richButton.textContent(), /복사됨/);
       assert.equal(apiCalls,3);
-      results.push({origin:name,status:'PASS',images:2,orphanGuide:true,copyScope:true,latestPayloadPreserved:true,latestFallback:true,latestFailure:true,paidApiCalls:0});
+      results.push({origin:name,status:'PASS',images:2,orphanGuide:true,copyScope:true,singleFlight:true,latestFallback:true,latestFailure:true,paidApiCalls:0});
     } catch(e) {results.push({origin:name,status:'FAIL',reason:String(e).slice(0,600)});}
     finally {await ctx.close();}
   }
