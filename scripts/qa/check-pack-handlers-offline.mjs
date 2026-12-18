@@ -35,7 +35,7 @@ const code = ts.transpileModule([
 ].join('\n'), { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText;
 
 const storage = new Map();
-const materialStore = new Map();
+let materialStore = new Map();
 const downloads = new Map();
 const sandbox = {
   Blob, atob,
@@ -59,7 +59,14 @@ const sandbox = {
     },
   },
   document: { createElement: () => ({ click() { sandbox.download = this.href; } }) },
-  putMaterial: async item => materialStore.set(item.id, item),
+  addPackMaterials: async items => {
+    const next = new Map(materialStore);
+    for (const item of items) {
+      assert.ok(!next.has(item.id), 'Duplicate material ID');
+      next.set(item.id, item);
+    }
+    materialStore = next;
+  },
   listMaterials: async () => [...materialStore.values()],
   setStyles: styles => { sandbox.styles = styles; },
   setMaterials: materials => { sandbox.materials = materials; },

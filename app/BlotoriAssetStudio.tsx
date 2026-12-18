@@ -199,6 +199,27 @@ async function putMaterial(record: MaterialRecord) {
     tx.onerror = () => reject(tx.error);
   });
 }
+async function addPackMaterials(records: MaterialRecord[]) {
+  if (!records.length) return;
+  const db = await openDb();
+  try {
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction(STORE, "readwrite");
+      let enqueueError: unknown;
+      tx.oncomplete = () => resolve();
+      tx.onabort = () => reject(enqueueError ?? tx.error ?? new Error("팩의 참고자료 저장이 중단됐어요."));
+      try {
+        const store = tx.objectStore(STORE);
+        for (const record of records) store.add(record);
+      } catch (error) {
+        enqueueError = error;
+        tx.abort();
+      }
+    });
+  } finally {
+    db.close();
+  }
+}
 async function deleteMaterial(id: string) {
   const db = await openDb();
   await new Promise<void>((resolve, reject) => {
@@ -530,7 +551,7 @@ export default function BlotoriAssetStudio({
           size: blob.size, updatedAt: now, blob };
       });
       // Validate the full pack before performing any writes.
-      for (const item of importedMaterials) await putMaterial(item);
+      await addPackMaterials(importedMaterials);
       const nextStyles = [...importedStyles, ...styles];
       if (importedStyles.length) {
         const storage = browserStorage();
