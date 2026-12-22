@@ -28,14 +28,17 @@ jobs:
       BLOTORI_MOCK_MODE: 'true'
       BLOTORI_RAG_ENABLED: 'false'
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
         with:
           node-version: '22'
           cache: npm
-      - run: npm ci --no-audit --no-fund
-      - run: npx playwright install --with-deps chromium
+      - id: install_deps
+        run: npm ci --no-audit --no-fund
+      - id: install_chromium
+        run: npx playwright install --with-deps chromium
       - name: Start isolated keyless server
+        id: local_server
         run: |
           unset OPENAI_API_KEY
           export BLOTORI_QA_LAN_IP=$(hostname -I | cut -d' ' -f1)
@@ -48,8 +51,10 @@ jobs:
           cat /tmp/blotori-next.log
           exit 1
       - name: Generation submission regression
+        id: generation_qa
         run: node scripts/qa/validate-generation-single-flight-browser.mjs . http://127.0.0.1:3100/
       - name: Localhost and Network Mock E2E
+        id: browser_qa
         run: |
           set -euo pipefail
           LAN_IP=$(hostname -I | awk '{print $1}')
@@ -61,7 +66,7 @@ jobs:
           npm run qa:browser:dual
       - name: Upload mobile layout diagnostics
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: blotori-mobile-layout-diagnostics-${{ github.run_attempt }}
           path: /tmp/blotori-mobile-layout-diagnostics
@@ -69,7 +74,7 @@ jobs:
           retention-days: 7
       - name: Upload food preview diagnostics
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: blotori-food-preview-diagnostics-${{ github.run_attempt }}
           path: /tmp/blotori-food-preview-diagnostics
@@ -78,3 +83,38 @@ jobs:
       - name: Server diagnostics on failure
         if: failure()
         run: tail -120 /tmp/blotori-next.log || true
+
+      - name: 주요 검사 결과 요약
+        if: ${{ always() }}
+        continue-on-error: true
+        shell: bash
+        env:
+          INSTALL_DEPS_OUTCOME: ${{ steps.install_deps.outcome }}
+          INSTALL_CHROMIUM_OUTCOME: ${{ steps.install_chromium.outcome }}
+          LOCAL_SERVER_OUTCOME: ${{ steps.local_server.outcome }}
+          GENERATION_QA_OUTCOME: ${{ steps.generation_qa.outcome }}
+          BROWSER_QA_OUTCOME: ${{ steps.browser_qa.outcome }}
+        run: |
+          result_label() {
+            case "$1" in
+              success) printf '%s' '통과' ;;
+              failure) printf '%s' '실패' ;;
+              skipped) printf '%s' '건너뜀' ;;
+              cancelled) printf '%s' '취소' ;;
+              *) printf '%s' '미실행' ;;
+            esac
+          }
+          row() {
+            printf '| %s | %s |\n' "$1" "$(result_label "$2")"
+          }
+          {
+            printf '%s\n\n' '## Composer 브라우저 검증 요약'
+            printf '%s\n' '| 주요 단계 | 결과 |' '| --- | --- |'
+            row '의존성 설치' "$INSTALL_DEPS_OUTCOME"
+            row 'Chromium 준비' "$INSTALL_CHROMIUM_OUTCOME"
+            row '격리 서버 시작' "$LOCAL_SERVER_OUTCOME"
+            row '생성 제출 회귀' "$GENERATION_QA_OUTCOME"
+            row '로컬·네트워크 모의 브라우저 QA' "$BROWSER_QA_OUTCOME"
+            printf '\n자세한 로그는 [실행 페이지](%s/%s/actions/runs/%s)에서 **%s** 작업을 선택하세요.\n' \
+              "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID" "$GITHUB_JOB"
+          } >> "$GITHUB_STEP_SUMMARY"
