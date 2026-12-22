@@ -230,15 +230,34 @@ try {
     sections: [draft.sections[1], draft.sections[0]],
     intro: ["첫 줄\r\n  IMG-PROCESS-X2  \r\n정상 IMG-DETAIL 설명"],
   });
-  const detached = {
-    imageId: "IMG-04", mimeType: "image/png", byteLength: 3, src: "data:image/png;base64,AQID",
-  };
+  const orphanAssets = [{ draftId: "draft", imageId: "IMG-04",
+    blob: new Blob([Uint8Array.of(1, 2, 3)], { type: "image/png" }),
+    name: "orphan.png", updatedAt: "2026-10-17T00:00:00.000Z" }];
+  const orphanPrepared = await prepareClipboardImages(reordered.images, orphanAssets);
+  const [detached] = orphanPrepared.embeddedImages;
+  assert.equal(detached.src, "data:image/png;base64,AQID");
   const afterReorder = buildPlatformExport(reordered, "naver", [detached]);
   assert.match(afterReorder.plainText, /첫 줄\n정상 IMG-DETAIL 설명/);
   assert.doesNotMatch(afterReorder.plainText, /IMG-PROCESS-X2/);
   assert.ok(afterReorder.plainText.indexOf("마무리") < afterReorder.plainText.indexOf("용어해설"));
   const reorderedDoc = load(afterReorder.html);
   assert.equal(reorderedDoc("body").children().last().find("img").attr("src"), detached.src);
+  const orphanLine = (output) => output.imageGuideText.split("\n").find((line) => line.startsWith("- 복사 HTML:"));
+  assert.match(orphanLine(afterReorder) ?? "", /본문 끝에 포함/);
+  const missingPrepared = await prepareClipboardImages(reordered.images, []);
+  const noOriginal = buildPlatformExport(reordered, "naver", missingPrepared.embeddedImages,
+    missingPrepared.report.omitted.filter(({ reason }) => reason === "not-uploaded").map(({ imageId }) => imageId));
+  assert.match(orphanLine(noOriginal) ?? "", /원본 없음 · HTML 미포함/);
+  assert.doesNotMatch(noOriginal.html, /<img\b/);
+  const rejected = buildPlatformExport(reordered, "naver", [{ ...detached, src: 'data:image/png;base64,AQID"' }]);
+  assert.match(orphanLine(rejected) ?? "", /HTML 미포함/);
+  assert.doesNotMatch(orphanLine(rejected) ?? "", /원본 없음|본문 끝에 포함/);
+  assert.equal(rejected.html, noOriginal.html);
+  assert.equal(afterReorder.plainText, noOriginal.plainText);
+  const plainOnly = buildPlatformExport(reordered, "brunch", [detached]);
+  assert.equal(plainOnly.html, undefined);
+  assert.match(orphanLine(plainOnly) ?? "", /HTML 미포함/);
+  assert.doesNotMatch(orphanLine(plainOnly) ?? "", /본문 끝에 포함/);
   assert.equal(reordered.sections[0].id, "glossary");
 
   console.log("Platform export QA PASS: safe inline PNG/JPEG/WebP bytes; image anchors/order/width/alignment; missing/limited/read/clipboard failures; synchronous ClipboardItem start; existing six-platform text/export behavior. Naver SmartEditor paste fidelity UNVERIFIED.");
