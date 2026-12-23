@@ -2,6 +2,11 @@
 
 ## 2026-12-04 · 편집기 통합 및 지식자료 인계
 
+- **#14 코퍼스 검증 인계 | 연구 전용·보류** — 원본 브랜치와 검증 스크립트 2개를 보존한다. 두 스크립트는 제품·출시 범위에 반영하지 않는다. 구조 정리 후 별도 승인을 받아 재개할 때 합성 입력으로 먼저 검증한다. 실제 데이터·학습·운영 검증은 NOT_RUN이다. 재개 시 이미지 중심 글의 시각 집계와 문체 통계 분리, 코퍼스 집계와 커버리지 기준을 수집·인증 워크플로와 분리해 검증한다.
+  - 원본 [#14](https://github.com/conanbke-ai/Blotori_Project/pull/14) HEAD `ac58420daf93a9372e81fc751610922ced9523a7`.
+  - `scripts/blog-corpus/validate-eligibility-separation.mjs` · blob `52a8286872a583a986e575062012ae6e33dfcec8`
+  - `scripts/blog-corpus/validate-materialized-corpus.mjs` · blob `00b9d9a0da7e659430c5c978ca5ab78f45c1e9fa`
+
 - **B-C-COMPOSER-CONTRACT | MAIN_INTEGRATED** · 담당 B-C(편집기), 원본 PR 작성자 `conanbke-ai`. [#29](https://github.com/conanbke-ai/Blotori_Project/pull/29)의 원본 인계는 `3f8da31211165b0c071fc020163f8e8b6cfc3201`에서 보류였으나, 최종 브랜치 `codex/provider-layout-integration`의 `26a16b7c617e34b8dc99b4e21b84001b12cb6c06`을 `653a35d70c6bb1a89c3dcc7d7dfd497e92178740`으로 병합했다. 현재 main의 `app/page.tsx`는 응답 모드와 초안 형식을 검사해 비정상 응답에 기존 원고를 유지하며, 정상 응답만 미리보기로 넘긴다. `app/api/generate/route.ts`, `lib/application/content-generation-port.ts`, `lib/application/generate-blog-draft.ts`에 통합 생성 경계가 있다. 이 범위를 다시 구현하지 않는다.
 - **검증·복구:** 원본 PR·커밋과 실제 병합 SHA를 근거로 보존한다. 과거 후보의 브라우저 실패·통과를 현재 main의 검증으로 승계하지 않는다. 운영 Provider·네이버 저장·발행은 `NOT_RUN`. 서버 재시도나 여러 탭의 중복 방지는 이 항목의 완료 범위가 아니다. #28의 합성 DOCX 검증은 합성 입력에 한한다. 실제 PDF 검증은 `NOT_RUN`이며, 음식·네이버 이미지 미반영 후보는 기존 보류 상태를 유지한다.
 - **B-C-ONE-OFF-STYLE-PACK | DEFERRED_AFTER_ARCHITECTURE**: 임시 스타일 팩 수신·미리보기는 기존 로컬 작업에서 발견했으나 제품 진입점에 연결되지 않았다. 과거 오프라인 검사 2건은 현재 main 검증이 아니다. 구조 정리 후 편집기 입력 계약에 맞춰 검토한다. 사용자 동의 없이 일회성 입력이 프로필·초안에 저장되지 않는지 확인해야 한다. #26 원본 SHA `7c432f7d419b2330bfc85394f99c9e5e71fea518`를 기준으로 한 미커밋 소스 6파일 후보의 과거 보존 기록이 있으며, 현재 복구 가능 여부는 `UNVERIFIED`다.
