@@ -1,17 +1,9 @@
-import type { DraftWorkspace } from "../application/draft-workspace-port";
+import type { DraftImageAsset, DraftWorkspace } from "../application/draft-workspace-port";
 import { isValidStoredDraft } from "../domain/stored-draft";
 
 export { isValidStoredDraft };
 
-/** Local to this browser and origin. Nothing in this module uploads draft or image data. */
-export interface DraftImageAsset {
-  draftId: string;
-  imageId: string;
-  /** Keep the original bytes, independently of any preview crop or object URL. */
-  blob: Blob;
-  name: string;
-  updatedAt: string;
-}
+export type { DraftImageAsset } from "../application/draft-workspace-port";
 
 export type DraftStorageErrorCode = "unavailable" | "quota" | "corrupt" | "blocked" | "storage";
 
