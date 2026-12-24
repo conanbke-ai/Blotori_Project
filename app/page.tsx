@@ -4,9 +4,9 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode }
 import { composeGenerationRequest } from "../lib/application/compose-generation-request";
 import { auditDraftBeforePublish } from "../lib/application/audit-draft-before-publish";
 import { buildPlatformExport, canExportDraft } from "../lib/application/platform-exporter";
-import { copyPlatformContent, copyResultMessage, prepareClipboardImages } from "../lib/browser/copy-platform-content";
+import { copyPlatformContent, copyResultMessage } from "../lib/browser/copy-platform-content";
 import { isValidStoredDraft } from "../lib/domain/stored-draft";
-import { loadDraftImages } from "../lib/infrastructure/draft-workspace-storage";
+import { prepareDraftClipboardExport } from "./draft-clipboard-runtime";
 import PlatformExportPreview from "./PlatformExportPreview";
 import DraftImageControl from "./DraftImageControl";
 import LayoutPlanStatus from "./LayoutPlanStatus";
@@ -366,15 +366,9 @@ export default function Home() {
       const preparedGuide: { text?: string } = {};
       const prepareRich = mode === "rich" && draft && platformId
         ? async () => {
-          if (!draftId) throw new Error("Draft image storage is not ready");
-          const assets = await loadDraftImages(draftId);
-          const prepared = await prepareClipboardImages(draft.images, assets);
-          const missingImageIds = prepared.report.omitted
-            .filter(({ reason }) => reason === "not-uploaded").map(({ imageId }) => imageId);
-          const exported = buildPlatformExport(draft, platformId, prepared.embeddedImages, missingImageIds);
-          if (!exported.html) throw new Error("Rich export unavailable");
-          preparedGuide.text = exported.imageGuideText;
-          return { html: exported.html, images: prepared.report };
+          const { html, images, imageGuideText } = await prepareDraftClipboardExport(draft, platformId, draftId);
+          preparedGuide.text = imageGuideText;
+          return { html, images };
         }
         : undefined;
       const result = await copyPlatformContent(
