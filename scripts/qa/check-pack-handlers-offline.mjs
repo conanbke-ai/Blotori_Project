@@ -7,27 +7,32 @@ import ts from 'typescript';
 const source = ts.createSourceFile('BlotoriAssetStudio.tsx',
   readFileSync(new URL('../../app/BlotoriAssetStudio.tsx', import.meta.url), 'utf8'),
   ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+const storageSource = ts.createSourceFile('asset-studio-storage.ts',
+  readFileSync(new URL('../../lib/infrastructure/asset-studio-storage.ts', import.meta.url), 'utf8'),
+  ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
 const studio = source.statements.find(node => ts.isFunctionDeclaration(node)
   && node.name?.text === 'BlotoriAssetStudio');
 
-function functionSource(nodes, name) {
+function functionSource(nodes, name, file = source) {
   const node = nodes.find(node => ts.isFunctionDeclaration(node) && node.name?.text === name);
   assert.ok(node, `Missing production function: ${name}`);
-  return node.getText(source);
+  return node.getText(file);
 }
 
-function constantSource(name) {
-  const declaration = source.statements.flatMap(node => ts.isVariableStatement(node)
-    ? [...node.declarationList.declarations] : []).find(node => node.name.getText(source) === name);
+function constantSource(name, file = source) {
+  const declaration = file.statements.flatMap(node => ts.isVariableStatement(node)
+    ? [...node.declarationList.declarations] : []).find(node => node.name.getText(file) === name);
   assert.ok(declaration, `Missing production constant: ${name}`);
-  return `const ${declaration.getText(source)};`;
+  return `const ${declaration.getText(file)};`;
 }
 
 assert.ok(studio?.body);
 const code = ts.transpileModule([
-  ...['STYLE_KEY', 'MAX_FILE_BYTES'].map(constantSource),
-  ...['uid', 'browserStorage', 'loadStyles', 'dataUrlToBlob', 'readAsDataUrl']
-    .map(name => functionSource(source.statements, name)),
+  constantSource('MAX_FILE_BYTES'),
+  constantSource('STYLE_KEY', storageSource),
+  ...['uid', 'dataUrlToBlob', 'readAsDataUrl'].map(name => functionSource(source.statements, name)),
+  ...['browserStorage', 'loadStyles', 'persistImportedStyles']
+    .map(name => functionSource(storageSource.statements, name, storageSource)),
   ...source.statements.filter(node => ts.isFunctionDeclaration(node)
     && node.name?.text === 'projectPackStyle').map(node => node.getText(source)),
   ...['importPack', 'exportPack'].map(name => functionSource(studio.body.statements, name)),

@@ -5,23 +5,17 @@ import { STRUCTURE_DEFINITIONS, STYLE_DEFINITIONS } from "../lib/domain/content-
 import { getCategoryBlogDNAPreset, getCategoryBlogDNAPresets } from "../lib/domain/category-blog-dna";
 import {
   categoryPresetLayoutHistoryKey,
-  loadLayoutHistory,
   savedStyleLayoutHistoryKey,
 } from "../lib/domain/layout-history";
 import type { BlogDNAApplyOptions, BlogDNAProfile, GenerationContext, ReferenceFileInput, StructureId, StyleId, StyleIntensity } from "../lib/domain/types";
 
-type StyleSourceType = "preset" | "blog" | "post" | "pasted_text" | "manual";
-type StyleProfile = {
-  id: string;
-  name: string;
-  sourceType: StyleSourceType;
-  sourceUrl?: string;
-  signature: string;
-  blogDNA?: BlogDNAProfile;
-  defaultIntensity: StyleIntensity;
-  createdAt: string;
-  updatedAt: string;
-};
+import type { MaterialRecord, StyleProfile, StyleSourceType } from "../lib/application/asset-studio-storage-port";
+import { assetStudioStorage } from "./asset-studio-runtime";
+
+const {
+  loadStyles, saveStyles, persistImportedStyles, loadRememberedStyle, rememberStyle,
+  loadRecentLayoutHistory, listMaterials, putMaterial, addPackMaterials, deleteMaterial,
+} = assetStudioStorage;
 
 type PackShape<T> = {
   [K in keyof T]-?: PackField<NonNullable<T[K]>>;
@@ -90,14 +84,6 @@ function projectPackStyle(style: StyleProfile): StyleProfile {
   return project(style, fields) as StyleProfile;
 }
 
-type MaterialRecord = {
-  id: string;
-  name: string;
-  type: string;
-  size: number;
-  updatedAt: string;
-  blob: Blob;
-};
 type AnalysisEvidence = {
   rendered: boolean;
   renderedPageCount: number;
@@ -132,10 +118,6 @@ type Props = {
   onGenerationContextChange: (value: GenerationContext) => void;
 };
 
-const STYLE_KEY = "blotori.style-profiles.v1";
-const SELECTED_STYLE_KEY = "blotori.selected-style.v1";
-const DB_NAME = "blotori-assets-v1";
-const STORE = "materials";
 const MAX_FILE_BYTES = 12 * 1024 * 1024;
 const ACCEPTED = ["application/pdf", "text/plain", "text/markdown", "application/vnd.openxmlformats-officedocument.wordprocessingml.document"];
 const intensityLabel: Record<StyleIntensity, string> = {
@@ -163,71 +145,6 @@ const sourceLabel: Record<StyleSourceType, string> = {
 
 function uid(prefix: string) {
   return `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 9)}`;
-}
-function browserStorage() {
-  try { return window.localStorage; } catch { return null; }
-}
-function loadStyles(): StyleProfile[] {
-  try { return JSON.parse(browserStorage()?.getItem(STYLE_KEY) || "[]") as StyleProfile[]; } catch { return []; }
-}
-function saveStyles(styles: StyleProfile[]) { try { browserStorage()?.setItem(STYLE_KEY, JSON.stringify(styles)); } catch { /* storage is optional */ } }
-function openDb(): Promise<IDBDatabase> {
-  return new Promise((resolve, reject) => {
-    const req = indexedDB.open(DB_NAME, 1);
-    req.onupgradeneeded = () => {
-      if (!req.result.objectStoreNames.contains(STORE)) req.result.createObjectStore(STORE, { keyPath: "id" });
-    };
-    req.onsuccess = () => resolve(req.result);
-    req.onerror = () => reject(req.error);
-  });
-}
-async function listMaterials(): Promise<MaterialRecord[]> {
-  const db = await openDb();
-  return await new Promise((resolve, reject) => {
-    const tx = db.transaction(STORE, "readonly");
-    const req = tx.objectStore(STORE).getAll();
-    req.onsuccess = () => resolve((req.result as MaterialRecord[]).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)));
-    req.onerror = () => reject(req.error);
-  });
-}
-async function putMaterial(record: MaterialRecord) {
-  const db = await openDb();
-  await new Promise<void>((resolve, reject) => {
-    const tx = db.transaction(STORE, "readwrite");
-    tx.objectStore(STORE).put(record);
-    tx.oncomplete = () => resolve();
-    tx.onerror = () => reject(tx.error);
-  });
-}
-async function addPackMaterials(records: MaterialRecord[]) {
-  if (!records.length) return;
-  const db = await openDb();
-  try {
-    await new Promise<void>((resolve, reject) => {
-      const tx = db.transaction(STORE, "readwrite");
-      let enqueueError: unknown;
-      tx.oncomplete = () => resolve();
-      tx.onabort = () => reject(enqueueError ?? tx.error ?? new Error("팩의 참고자료 저장이 중단됐어요."));
-      try {
-        const store = tx.objectStore(STORE);
-        for (const record of records) store.add(record);
-      } catch (error) {
-        enqueueError = error;
-        tx.abort();
-      }
-    });
-  } finally {
-    db.close();
-  }
-}
-async function deleteMaterial(id: string) {
-  const db = await openDb();
-  await new Promise<void>((resolve, reject) => {
-    const tx = db.transaction(STORE, "readwrite");
-    tx.objectStore(STORE).delete(id);
-    tx.oncomplete = () => resolve();
-    tx.onerror = () => reject(tx.error);
-  });
 }
 function readAsDataUrl(blob: Blob): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -289,13 +206,12 @@ export default function BlotoriAssetStudio({
 
   useEffect(() => {
     const loaded = loadStyles();
-    let remembered = "";
-    try { remembered = browserStorage()?.getItem(SELECTED_STYLE_KEY) || ""; } catch { /* storage is optional */ }
+    const remembered = loadRememberedStyle();
     setStyles(loaded);
     if (remembered && loaded.some((item) => item.id === remembered)) {
       setSelectedStyleId(remembered);
     } else if (remembered) {
-      try { browserStorage()?.removeItem(SELECTED_STYLE_KEY); } catch { /* storage is optional */ }
+      rememberStyle("");
     }
     void listMaterials().then(setMaterials);
   }, []);
@@ -350,7 +266,7 @@ export default function BlotoriAssetStudio({
         overrides.blogDNA = selectedStyle.blogDNA;
         overrides.blogDNAApply = blogDNAApply;
         layoutHistoryKey = savedStyleLayoutHistoryKey(selectedStyle.id);
-        overrides.recentLayoutFingerprints = loadLayoutHistory(browserStorage(), layoutHistoryKey);
+        overrides.recentLayoutFingerprints = loadRecentLayoutHistory(layoutHistoryKey);
         variationPrefix = "variation";
       }
     } else if (selectedCategoryPreset) {
@@ -361,7 +277,7 @@ export default function BlotoriAssetStudio({
       overrides.blogDNA = selectedCategoryPreset.dna;
       overrides.blogDNAApply = blogDNAApply;
       layoutHistoryKey = categoryPresetLayoutHistoryKey(selectedCategoryPreset.id);
-      overrides.recentLayoutFingerprints = loadLayoutHistory(browserStorage(), layoutHistoryKey);
+      overrides.recentLayoutFingerprints = loadRecentLayoutHistory(layoutHistoryKey);
       variationPrefix = "category-variation";
     }
 
@@ -414,10 +330,10 @@ export default function BlotoriAssetStudio({
   function chooseSavedStyle(id: string) {
     setSelectedStyleId(id);
     if (!id) {
-      try { browserStorage()?.removeItem(SELECTED_STYLE_KEY); } catch { /* storage is optional */ }
+      rememberStyle("");
       return;
     }
-    try { browserStorage()?.setItem(SELECTED_STYLE_KEY, id); } catch { /* storage is optional */ }
+    rememberStyle(id);
     const profile = styles.find((item) => item.id === id);
     if (profile) {
       onStyleIntensityChange(profile.defaultIntensity);
@@ -554,9 +470,7 @@ export default function BlotoriAssetStudio({
       await addPackMaterials(importedMaterials);
       const nextStyles = [...importedStyles, ...styles];
       if (importedStyles.length) {
-        const storage = browserStorage();
-        if (!storage) throw new Error("문체를 저장할 브라우저 저장소를 사용할 수 없어요.");
-        storage.setItem(STYLE_KEY, JSON.stringify(nextStyles));
+        persistImportedStyles(nextStyles);
         setStyles(nextStyles);
       }
       setMaterials(await listMaterials());
