@@ -1,16 +1,9 @@
-import type { BlogDraft, PlatformId } from "../domain/types";
+import type { DraftWorkspace } from "../application/draft-workspace-port";
 import { isValidStoredDraft } from "../domain/stored-draft";
 
 export { isValidStoredDraft };
 
 /** Local to this browser and origin. Nothing in this module uploads draft or image data. */
-export interface DraftWorkspace {
-  id: string;
-  draft: BlogDraft;
-  platformId: PlatformId;
-  updatedAt: string;
-}
-
 export interface DraftImageAsset {
   draftId: string;
   imageId: string;
