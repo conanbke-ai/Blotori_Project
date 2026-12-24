@@ -1,6 +1,6 @@
-import type { ImagePlan, PlatformExport, PlatformId } from "../domain/types";
-import type { EmbeddedImage, EmbeddedImageMime } from "../application/platform-exporter";
-import type { DraftImageAsset } from "../infrastructure/draft-workspace-storage";
+import type { BlogDraft, ImagePlan, PlatformExport, PlatformId } from "../domain/types";
+import { buildPlatformExport, type EmbeddedImage, type EmbeddedImageMime } from "../application/platform-exporter";
+import type { DraftImageAsset, DraftImageStoragePort } from "../application/draft-workspace-port";
 
 export const MAX_CLIPBOARD_IMAGE_BYTES = 8 * 1024 * 1024;
 export const MAX_CLIPBOARD_TOTAL_IMAGE_BYTES = 20 * 1024 * 1024;
@@ -82,6 +82,19 @@ export async function prepareClipboardImages(
   return {
     embeddedImages,
     report: { planned: plans.length, uploaded, included: embeddedImages.length, includedBytes, omitted },
+  };
+}
+
+export function createDraftClipboardExport({ loadDraftImages }: Pick<DraftImageStoragePort, "loadDraftImages">) {
+  return async (draft: BlogDraft, platformId: PlatformId, draftId: string | null) => {
+    if (!draftId) throw new Error("Draft image storage is not ready");
+    const assets = await loadDraftImages(draftId);
+    const prepared = await prepareClipboardImages(draft.images, assets);
+    const missingImageIds = prepared.report.omitted
+      .filter(({ reason }) => reason === "not-uploaded").map(({ imageId }) => imageId);
+    const exported = buildPlatformExport(draft, platformId, prepared.embeddedImages, missingImageIds);
+    if (!exported.html) throw new Error("Rich export unavailable");
+    return { html: exported.html, images: prepared.report, imageGuideText: exported.imageGuideText };
   };
 }
 
