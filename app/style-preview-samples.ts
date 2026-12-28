@@ -1,4 +1,4 @@
-import type { StyleId, StyleIntensity } from "./types";
+import type { StyleId, StyleIntensity } from "../lib/domain/types";
 
 export type PreviewableStyleId = Exclude<StyleId, "auto" | "custom">;
 
@@ -9,7 +9,7 @@ export interface StylePreviewSample {
   body: string;
 }
 
-export interface StylePreviewFixture {
+export interface StylePreviewSampleSet {
   styleId: PreviewableStyleId;
   topic: string;
   inputNote: string;
@@ -21,7 +21,7 @@ export interface StylePreviewFixture {
 const SOURCE_MODEL = "GPT-5.6 Sol";
 const PROMPT_PROFILE = "Blotori production style strategy / 2026-09-10";
 
-export const STYLE_PREVIEW_FIXTURES: Record<PreviewableStyleId, StylePreviewFixture> = {
+export const STYLE_PREVIEW_SAMPLE_SETS: Record<PreviewableStyleId, StylePreviewSampleSet> = {
   "easy-expert": {
     styleId: "easy-expert",
     topic: "공복에 커피를 마시면 왜 속이 쓰릴 수 있을까?",
@@ -164,7 +164,7 @@ export const STYLE_PREVIEW_FIXTURES: Record<PreviewableStyleId, StylePreviewFixt
   },
 };
 
-export function getStylePreviewFixture(styleId: StyleId, intensity: StyleIntensity = 3): StylePreviewFixture | undefined {
+export function getStylePreviewSampleSet(styleId: StyleId, intensity: StyleIntensity = 3): StylePreviewSampleSet | undefined {
   if (styleId === "auto" || styleId === "custom") return undefined;
-  return STYLE_PREVIEW_FIXTURES[styleId]?.samples[intensity] ? STYLE_PREVIEW_FIXTURES[styleId] : undefined;
+  return STYLE_PREVIEW_SAMPLE_SETS[styleId]?.samples[intensity] ? STYLE_PREVIEW_SAMPLE_SETS[styleId] : undefined;
 }
