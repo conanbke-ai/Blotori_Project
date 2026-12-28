@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { getStylePreviewFixture } from "../lib/domain/style-preview-fixtures";
+import { getStylePreviewSampleSet } from "./style-preview-samples";
 import type { StyleId, StyleIntensity } from "../lib/domain/types";
 
 const intensityLabel: Record<StyleIntensity, string> = {
@@ -120,8 +120,8 @@ export default function StylePreviewPortal() {
 
   if (!anchor || !visible) return null;
 
-  const fixture = getStylePreviewFixture(styleId, intensity);
-  const sample = fixture?.samples[intensity];
+  const sampleSet = getStylePreviewSampleSet(styleId, intensity);
+  const sample = sampleSet?.samples[intensity];
   const content = sample ? (
     <div className="stylePreviewCard" aria-live="polite">
       <div className="stylePreviewHeader">
