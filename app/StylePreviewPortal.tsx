@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useState, type RefObject } from "react";
+import { createPortal } from "react-dom";
 import { getStylePreviewSampleSet } from "./style-preview-samples";
 import type { StyleId, StyleIntensity } from "../lib/domain/types";
 
@@ -18,11 +19,6 @@ type AnchorRect = {
   width: number;
 };
 
-function findField(label: string): HTMLElement | null {
-  return Array.from(document.querySelectorAll<HTMLElement>("label.field"))
-    .find((field) => field.querySelector(":scope > span")?.textContent?.trim() === label) ?? null;
-}
-
 function getAnchorRect(field: HTMLElement): AnchorRect {
   const rect = field.getBoundingClientRect();
   const viewportPadding = 12;
@@ -39,86 +35,57 @@ function getAnchorRect(field: HTMLElement): AnchorRect {
   };
 }
 
-export default function StylePreviewPortal() {
+type StylePreviewPortalProps = {
+  styleId: StyleId | null;
+  intensity: StyleIntensity;
+  styleFieldRef: RefObject<HTMLLabelElement | null>;
+  intensityFieldRef: RefObject<HTMLLabelElement | null>;
+};
+
+export default function StylePreviewPortal({ styleId, intensity, styleFieldRef, intensityFieldRef }: StylePreviewPortalProps) {
   const [anchor, setAnchor] = useState<AnchorRect | null>(null);
-  const [styleId, setStyleId] = useState<StyleId>("auto");
-  const [intensity, setIntensity] = useState<StyleIntensity>(3);
-  const [visible, setVisible] = useState(false);
 
   useEffect(() => {
-    let cleanup: (() => void) | undefined;
-    let observer: MutationObserver | undefined;
+    const styleField = styleFieldRef.current;
+    const intensityField = intensityFieldRef.current;
+    if (!styleField || !intensityField) return;
 
-    const bind = () => {
-      const styleField = findField("문체");
-      const intensityField = findField("문체 강도");
-      const styleSelect = styleField?.querySelector("select") as HTMLSelectElement | null;
-      const intensitySelect = intensityField?.querySelector("select") as HTMLSelectElement | null;
-
-      if (!styleField || !intensityField || !styleSelect || !intensitySelect) return false;
-
-      const sync = () => {
-        setStyleId(styleSelect.value as StyleId);
-        setIntensity(Number(intensitySelect.value || 3) as StyleIntensity);
-        setAnchor(getAnchorRect(intensityField));
-      };
-
-      const show = () => {
-        sync();
-        setVisible(true);
-      };
-      const hide = (event: FocusEvent | MouseEvent) => {
-        const next = event.relatedTarget;
-        if (next instanceof Node && (styleField.contains(next) || intensityField.contains(next))) return;
-        setVisible(false);
-      };
-      const reposition = () => setAnchor(getAnchorRect(intensityField));
-
-      sync();
-      styleSelect.addEventListener("change", sync);
-      intensitySelect.addEventListener("change", sync);
-      styleField.addEventListener("focusin", show);
-      intensityField.addEventListener("focusin", show);
-      styleField.addEventListener("mouseenter", show);
-      intensityField.addEventListener("mouseenter", show);
-      styleField.addEventListener("focusout", hide);
-      intensityField.addEventListener("focusout", hide);
-      styleField.addEventListener("mouseleave", hide);
-      intensityField.addEventListener("mouseleave", hide);
-      window.addEventListener("resize", reposition);
-      window.addEventListener("scroll", reposition, true);
-
-      cleanup = () => {
-        styleSelect.removeEventListener("change", sync);
-        intensitySelect.removeEventListener("change", sync);
-        styleField.removeEventListener("focusin", show);
-        intensityField.removeEventListener("focusin", show);
-        styleField.removeEventListener("mouseenter", show);
-        intensityField.removeEventListener("mouseenter", show);
-        styleField.removeEventListener("focusout", hide);
-        intensityField.removeEventListener("focusout", hide);
-        styleField.removeEventListener("mouseleave", hide);
-        intensityField.removeEventListener("mouseleave", hide);
-        window.removeEventListener("resize", reposition);
-        window.removeEventListener("scroll", reposition, true);
-      };
-      return true;
+    const show = () => setAnchor(getAnchorRect(intensityField));
+    const hide = (event: FocusEvent | MouseEvent) => {
+      const next = event.relatedTarget;
+      if (next instanceof Node && (styleField.contains(next) || intensityField.contains(next))) return;
+      setAnchor(null);
     };
+    const reposition = () => setAnchor((current) => current ? getAnchorRect(intensityField) : null);
+    const fields = [styleField, intensityField];
 
-    if (!bind()) {
-      observer = new MutationObserver(() => {
-        if (bind()) observer?.disconnect();
-      });
-      observer.observe(document.body, { childList: true, subtree: true });
+    for (const field of fields) {
+      field.addEventListener("focusin", show);
+      field.addEventListener("focusout", hide);
+      field.addEventListener("mouseenter", show);
+      field.addEventListener("mouseleave", hide);
     }
+    window.addEventListener("resize", reposition);
+    window.addEventListener("scroll", reposition, true);
 
     return () => {
-      observer?.disconnect();
-      cleanup?.();
+      for (const field of fields) {
+        field.removeEventListener("focusin", show);
+        field.removeEventListener("focusout", hide);
+        field.removeEventListener("mouseenter", show);
+        field.removeEventListener("mouseleave", hide);
+      }
+      window.removeEventListener("resize", reposition);
+      window.removeEventListener("scroll", reposition, true);
     };
-  }, []);
+  }, [styleFieldRef, intensityFieldRef]);
 
-  if (!anchor || !visible) return null;
+  useLayoutEffect(() => {
+    const field = intensityFieldRef.current;
+    if (field) setAnchor((current) => current ? getAnchorRect(field) : null);
+  }, [styleId, intensityFieldRef]);
+
+  if (!anchor || !styleId) return null;
 
   const sampleSet = getStylePreviewSampleSet(styleId, intensity);
   const sample = sampleSet?.samples[intensity];
@@ -143,13 +110,13 @@ export default function StylePreviewPortal() {
 
   if (!content) return null;
 
-  return (
+  return createPortal(
     <div
       className="stylePreviewFloating"
       style={{ left: anchor.left, top: anchor.top, width: anchor.width }}
-      aria-hidden={!visible}
     >
       {content}
-    </div>
+    </div>,
+    document.body,
   );
 }
