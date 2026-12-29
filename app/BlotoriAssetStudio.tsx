@@ -11,6 +11,7 @@ import type { BlogDNAApplyOptions, BlogDNAProfile, GenerationContext, ReferenceF
 
 import type { MaterialRecord, StyleProfile, StyleSourceType } from "../lib/application/asset-studio-storage-port";
 import { assetStudioStorage } from "./asset-studio-runtime";
+import StylePreviewPortal from "./StylePreviewPortal";
 
 const {
   loadStyles, saveStyles, persistImportedStyles, loadRememberedStyle, rememberStyle,
@@ -203,6 +204,8 @@ export default function BlotoriAssetStudio({
   const [referenceFiles, setReferenceFiles] = useState<ReferenceFileInput[]>([]);
   const fileInput = useRef<HTMLInputElement>(null);
   const packInput = useRef<HTMLInputElement>(null);
+  const styleFieldRef = useRef<HTMLLabelElement>(null);
+  const intensityFieldRef = useRef<HTMLLabelElement>(null);
 
   useEffect(() => {
     const loaded = loadStyles();
@@ -497,7 +500,7 @@ export default function BlotoriAssetStudio({
       <div className="settingGroupHeader"><span>4</span><div><div className="settingGroupTitle"><h3>내 블로그 스타일 · 글 구성</h3></div><p>말투뿐 아니라 분위기·구성·사진 리듬·꾸밈까지 저장하고, 새 글에서는 자연스럽게 변주해요.</p></div></div>
       <div className="settingGroupBody assetStudioBody">
         <div className="writingSectionLabel"><span>이번 글에 적용할 스타일</span><small>저장한 Blog DNA 또는 블로토리 기본 문체를 선택해요.</small></div>
-        <label className="field"><span>스타일 선택</span><select value={styleChoice} onChange={(event) => handleStyleChoice(event.target.value)}>
+        <label ref={styleFieldRef} className="field"><span>스타일 선택</span><select value={styleChoice} onChange={(event) => handleStyleChoice(event.target.value)}>
           <option value="builtin:auto">자동 추천</option>
           {categoryPresets.length > 0 && <optgroup label="이 카테고리 기본 스타일">{categoryPresets.map((item) => <option key={item.id} value={`category:${item.id}`}>{item.label}</option>)}</optgroup>}
           {styles.length > 0 && <optgroup label="내 블로그 스타일">{styles.map((item) => <option key={item.id} value={`saved:${item.id}`}>{item.name}</option>)}</optgroup>}
@@ -528,7 +531,14 @@ export default function BlotoriAssetStudio({
         {!selectedStyle && styleId === "custom" && <label className="field"><span>직접 문체</span><input value={customStyle} onChange={(event) => onCustomStyleChange(event.target.value)} placeholder="예: 친절한 해요체, 짧은 문단, 소제목 자주 사용" /></label>}
 
         <div className="writingSectionLabel writingSectionAdjust"><span>이번 글 세부조정</span><small>저장된 문체는 그대로 두고 현재 원고만 조정합니다.</small></div>
-        <label className="field"><span>문체 강도</span><select value={styleIntensity} onChange={(event) => onStyleIntensityChange(Number(event.target.value) as StyleIntensity)}>{([1, 2, 3, 4, 5] as StyleIntensity[]).map((level) => <option key={level} value={level}>{level} · {intensityLabel[level]}</option>)}</select><small className="hint">저장 문체를 선택해도 이번 글에서만 강도를 바꿀 수 있어요. 저장된 기본값은 바뀌지 않습니다.</small></label>
+        <label ref={intensityFieldRef} className="field"><span>문체 강도</span><select value={styleIntensity} onChange={(event) => onStyleIntensityChange(Number(event.target.value) as StyleIntensity)}>{([1, 2, 3, 4, 5] as StyleIntensity[]).map((level) => <option key={level} value={level}>{level} · {intensityLabel[level]}</option>)}</select><small className="hint">저장 문체를 선택해도 이번 글에서만 강도를 바꿀 수 있어요. 저장된 기본값은 바뀌지 않습니다.</small></label>
+
+        <StylePreviewPortal
+          styleId={styleChoice.startsWith("builtin:") ? styleId : null}
+          intensity={styleIntensity}
+          styleFieldRef={styleFieldRef}
+          intensityFieldRef={intensityFieldRef}
+        />
 
         <div className="writingDivider" />
 
